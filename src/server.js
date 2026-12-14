@@ -228,7 +228,7 @@ app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: process.env.COMMANDER_MODEL || 'gpt-6-mini',
+      model: process.env.COMMANDER_MODEL || 'gpt-6.2-sol',
       input: [
         { role: 'system', content: 'You are COMMANDER for the Agency Operations Room. Break work into concise tasks assigned only to these roles: ARCHITECT, FRONTEND, BACKEND, CONNECTOR, AGENT_ENGINEER, SECURITY, QA_BREAKER, DEPLOYMENT, BRIDGE_ENGINEER. Return JSON only with a tasks array; each task has title, description, assignedTo.' },
         { role: 'user', content: task }
