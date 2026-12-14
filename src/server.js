@@ -259,13 +259,15 @@ app.post('/api/tasks/:id/fail', requireAdmin, asyncRoute(async (req, res) => {
 
 app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
   if (!process.env.OPENAI_API_KEY) return res.status(503).json({ error: 'OPENAI_API_KEY is not configured on the server' });
+  const commanderModel = process.env.COMMANDER_MODEL || process.env.AGENT_MODEL;
+  if (!commanderModel) return res.status(503).json({ error: 'COMMANDER_MODEL or AGENT_MODEL is not configured on the server' });
   const task = String(req.body.task || '').trim();
   if (!task) return res.status(400).json({ error: 'task is required' });
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: process.env.COMMANDER_MODEL || 'gpt-6.2-sol',
+      model: commanderModel,
       input: [
         { role: 'system', content: `You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Route each task to the best matching registered specialist. Preserve Betting Agency evidence standards: never invent live odds, injuries, stats, source quotes, or activity; distinguish verified facts, analysis, and unknowns; include contrarian and integrity review for betting work. Preserve HOUSEHUSTLE governance: latest approved blueprint governs, proposals are not approvals, and record decisions and changes. Available specialists: ${ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ')}. Return JSON only with a tasks array; each task has title, description, assignedTo.` },
         { role: 'user', content: task }
