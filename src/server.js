@@ -11,26 +11,53 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = Number(process.env.PORT || 8080);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
+const ROLES = [
+  ["OPS_COMMANDER","OPERATIONS","Central Commander","Coordinates all agencies and resolves conflicts."],
+  ["NOVA","OPERATIONS","NOVA desk","Research and Betting Agency operations."],
+  ["FORGE","OPERATIONS","FORGE desk","Coding and HOUSEHUSTLE operations."],
+  ["EDGE","OPERATIONS","EDGE desk","Sports analysis and betting research."],
+  ["SENTINEL","OPERATIONS","SENTINEL desk","Quality control, security, and integrity."],
+  ["BETTING_HATTER","BETTING","Betting Hatter","Coordinates betting specialists and evidence reviews."],
+  ["BETTING_PRODUCT_ARCHITECT","BETTING","Product Architect","Product structure, user journeys, roadmap."],
+  ["BETTING_FRONTEND_ENGINEER","BETTING","Frontend Engineer","Responsive, accessible interface."],
+  ["BETTING_BACKEND_ENGINEER","BETTING","Backend Engineer","Server-side services, APIs, business logic."],
+  ["BETTING_DATA_ENGINEER","BETTING","Data Engineer","Data ingestion, normalization, provenance."],
+  ["BETTING_SPORTS_DATA_RESEARCHER","BETTING","Sports Data Researcher","Trustworthy sports-data sources and coverage."],
+  ["BETTING_ODDS_MARKET_RESEARCHER","BETTING","Odds & Market Researcher","Sportsbook market data, lines, prices."],
+  ["BETTING_MATCHUP_ANALYST","BETTING","Matchup Analyst","Team/player matchup context."],
+  ["BETTING_PLAYER_USAGE_ANALYST","BETTING","Player Usage Analyst","Minutes, snaps, touches, routes, opportunities."],
+  ["BETTING_INJURY_AVAILABILITY_ANALYST","BETTING","Injury & Availability Analyst","Injuries, practice reports, lineup status."],
+  ["BETTING_RECENT_FORM_ANALYST","BETTING","Recent Form Analyst","Recent performance and sample-size limits."],
+  ["BETTING_DATA_TRENDS_ANALYST","BETTING","Data & Trends Analyst","Splits, sample sizes, historical context."],
+  ["BETTING_LINE_ODDS_AUDITOR","BETTING","Line & Odds Auditor","Exact market, line, book, price, timestamp."],
+  ["BETTING_NEWS_SOURCE_CHECKER","BETTING","News & Source Checker","Source credibility, recency, direct evidence."],
+  ["BETTING_RISK_CORRELATION_ANALYST","BETTING","Risk & Correlation Analyst","Correlated legs, concentration, exposure."],
+  ["BETTING_CONTRARIAN_REVIEWER","BETTING","Contrarian Reviewer","Strongest case against each proposed pick."],
+  ["BETTING_RESPONSIBLE_BETTING_COMPLIANCE","BETTING","Responsible Betting & Compliance","Jurisdiction and user-protection review."],
+  ["BETTING_SECURITY_PRIVACY_ENGINEER","BETTING","Security & Privacy Engineer","Authentication, secrets, privacy."],
+  ["BETTING_QA_ACCESSIBILITY_ENGINEER","BETTING","QA & Accessibility Engineer","Core-flow, mobile, keyboard, accessibility tests."],
+  ["BETTING_PERFORMANCE_RELIABILITY_ENGINEER","BETTING","Performance & Reliability Engineer","Monitoring, failure recovery, backups."],
+  ["BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST","BETTING","Performance Auditor / Head Analyst","Settled results and final evidence review."],
+  ["HOUSEHUSTLE_CHIEF_COORDINATOR","HOUSEHUSTLE","Chief Coordinator","Overall direction and coordination."],
+  ["HOUSEHUSTLE_RESEARCH","HOUSEHUSTLE","Research","Market and competitor research."],
+  ["HOUSEHUSTLE_FACT_CHECKER","HOUSEHUSTLE","Fact Checker","Verify claims, policies, requirements."],
+  ["HOUSEHUSTLE_PRODUCT_DESIGNER","HOUSEHUSTLE","Product Designer","App and website experience."],
+  ["HOUSEHUSTLE_DEVELOPER","HOUSEHUSTLE","Developer","Platform build and integrations."],
+  ["HOUSEHUSTLE_BUSINESS_ANALYST","HOUSEHUSTLE","Business Analyst","Revenue, growth, business analysis."],
+  ["HOUSEHUSTLE_DEVILS_ADVOCATE","HOUSEHUSTLE","Devil's Advocate","Challenge assumptions and prelaunch risks."],
+  ["HOUSEHUSTLE_LICENSING_AGENT","HOUSEHUSTLE","Licensing Agent","Licensing and legal-pathway research."],
+  ["HOUSEHUSTLE_CLASSIFICATION_AGENT","HOUSEHUSTLE","Classification Agent","Service categories and requirements."],
+  ["HOUSEHUSTLE_BLUEPRINT_SCRIBE","HOUSEHUSTLE","Blueprint Scribe","Maintain approved master blueprint."],
+  ["HOUSEHUSTLE_DECISION_CHANGE_TRACKER","HOUSEHUSTLE","Decision & Change Tracker","Record approvals, rejections, changes, conflicts."]
+];
+
 const AGENT_TOKENS = (() => {
   try {
     const fromJson = JSON.parse(process.env.AGENT_TOKENS_JSON || '{}');
-    const fromEnv = Object.fromEntries(['COMMANDER','ARCHITECT','FRONTEND','BACKEND','CONNECTOR','AGENT_ENGINEER','SECURITY','QA_BREAKER','DEPLOYMENT','BRIDGE_ENGINEER'].map(id => [id, process.env['AGENT_TOKEN_' + id]]).filter(([, value]) => Boolean(value)));
+    const fromEnv = Object.fromEntries(ROLES.map(([id]) => [id, process.env['AGENT_TOKEN_' + id]]).filter(([, value]) => Boolean(value)));
     return { ...fromEnv, ...fromJson };
   } catch { return {}; }
 })();
-const HEARTBEAT_TTL_MS = 60_000;
-const ROLES = [
-  ['COMMANDER', 'Coordination, assignment, conflict resolution, integration'],
-  ['ARCHITECT', 'System architecture'],
-  ['FRONTEND', 'Dashboard UI'],
-  ['BACKEND', 'APIs and data'],
-  ['CONNECTOR', 'External integrations'],
-  ['AGENT_ENGINEER', 'Agent runtime and registry'],
-  ['SECURITY', 'Credentials and permissions'],
-  ['QA_BREAKER', 'Testing and defect discovery'],
-  ['DEPLOYMENT', 'Builds and releases'],
-  ['BRIDGE_ENGINEER', 'Bridge reliability']
-];
 
 const pool = process.env.DATABASE_URL ? new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -66,7 +93,7 @@ async function dbReady() {
   if (!pool) throw new Error('DATABASE_URL is not configured');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS agents (
-      id TEXT PRIMARY KEY, role TEXT NOT NULL, description TEXT NOT NULL,
+      id TEXT PRIMARY KEY, agency TEXT NOT NULL DEFAULT 'OPERATIONS', role TEXT NOT NULL, description TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'offline', last_heartbeat TIMESTAMPTZ,
       current_task_id UUID, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -85,10 +112,11 @@ async function dbReady() {
     CREATE INDEX IF NOT EXISTS tasks_status_created_idx ON tasks(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS events_created_idx ON events(created_at DESC);
   `);
-  for (const [id, description] of ROLES) {
+  await pool.query("ALTER TABLE agents ADD COLUMN IF NOT EXISTS agency TEXT NOT NULL DEFAULT 'OPERATIONS'");
+  for (const [id, agency, role, description] of ROLES) {
     await pool.query(
-      'INSERT INTO agents(id, role, description) VALUES($1,$1,$2) ON CONFLICT(id) DO UPDATE SET description=EXCLUDED.description',
-      [id, description]
+      'INSERT INTO agents(id, agency, role, description) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET agency=EXCLUDED.agency, role=EXCLUDED.role, description=EXCLUDED.description',
+      [id, agency, role, description]
     );
   }
 }
@@ -119,7 +147,7 @@ app.get('/api/health', asyncRoute(async (_req, res) => {
 
 app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
   await pool.query("UPDATE agents SET status='offline' WHERE last_heartbeat IS NULL OR last_heartbeat < NOW() - INTERVAL '60 seconds'");
-  const { rows } = await pool.query('SELECT id, role, description, status, last_heartbeat, current_task_id FROM agents ORDER BY id');
+  const { rows } = await pool.query('SELECT id, agency, role, description, status, last_heartbeat, current_task_id FROM agents ORDER BY agency, role');
   res.json({ agents: rows });
 }));
 
