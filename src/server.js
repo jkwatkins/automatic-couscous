@@ -1,11 +1,13 @@
 'use strict';
 
 const express = require('express');
+const path = require('path');
 const { Pool } = require('pg');
 
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
+app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = Number(process.env.PORT || 8080);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
