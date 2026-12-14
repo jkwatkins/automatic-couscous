@@ -4,7 +4,7 @@ const AGENT_ID = process.env.AGENT_ID;
 const BRIDGE_URL = (process.env.BRIDGE_URL || '').replace(/\/$/, '');
 const TOKEN = process.env.AGENT_TOKEN || '';
 const API_KEY = process.env.OPENAI_API_KEY || '';
-const MODEL = process.env.COMMANDER_MODEL || '';
+const MODEL = process.env.AGENT_MODEL || process.env.COMMANDER_MODEL || '';
 const ROLE_GUIDANCE = {
   COMMANDER: 'Coordinate and review work; do not claim work is complete without evidence.',
   ARCHITECT: 'Design reliable, maintainable system architecture.',
