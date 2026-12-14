@@ -157,6 +157,45 @@ app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, 
   res.json({ agent: rows[0] });
 }));
 
+app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query(`
+    WITH picked AS (
+      SELECT id FROM tasks
+      WHERE status='queued' AND (assigned_to=$1 OR assigned_to IS NULL)
+      ORDER BY created_at ASC
+      FOR UPDATE SKIP LOCKED LIMIT 1
+    )
+    UPDATE tasks SET assigned_to=$1,status='running',updated_at=NOW()
+    WHERE id IN (SELECT id FROM picked) RETURNING *
+  `, [req.agentId]);
+  if (rows[0]) await event('task.claimed', `${req.agentId} claimed task`, req.agentId, rows[0].id);
+  res.json({ task: rows[0] || null });
+}));
+
+app.post('/api/agents/:agentId/tasks/:id/progress', requireAgent, asyncRoute(async (req, res) => {
+  const progress = Math.max(0, Math.min(99, Number(req.body.progress)));
+  if (!Number.isFinite(progress)) return res.status(400).json({ error: 'progress must be numeric' });
+  const { rows } = await pool.query("UPDATE tasks SET progress=$3,status='running',updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, progress]);
+  if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
+  await event('task.progress', `${req.agentId} progress: ${progress}%`, req.agentId, req.params.id, { progress });
+  res.json({ task: rows[0] });
+}));
+
+app.post('/api/agents/:agentId/tasks/:id/complete', requireAgent, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query("UPDATE tasks SET status='completed',progress=100,result=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, req.body.result || null]);
+  if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
+  await event('task.completed', `${req.agentId} completed task`, req.agentId, req.params.id);
+  res.json({ task: rows[0] });
+}));
+
+app.post('/api/agents/:agentId/tasks/:id/fail', requireAgent, asyncRoute(async (req, res) => {
+  const reason = String(req.body.reason || 'Unspecified failure').slice(0, 2000);
+  const { rows } = await pool.query("UPDATE tasks SET status='failed',error=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, reason]);
+  if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
+  await event('task.failed', `${req.agentId} failed task`, req.agentId, req.params.id, { reason });
+  res.json({ task: rows[0] });
+}));
+
 app.post('/api/tasks/:id/progress', requireAdmin, asyncRoute(async (req, res) => {
   const progress = Math.max(0, Math.min(100, Number(req.body.progress)));
   if (!Number.isFinite(progress)) return res.status(400).json({ error: 'progress must be numeric' });
