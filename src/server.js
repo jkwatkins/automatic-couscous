@@ -10,8 +10,11 @@ app.use(express.json({ limit: '256kb' }));
 const PORT = Number(process.env.PORT || 8080);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const AGENT_TOKENS = (() => {
-  try { return JSON.parse(process.env.AGENT_TOKENS_JSON || '{}'); }
-  catch { return {}; }
+  try {
+    const fromJson = JSON.parse(process.env.AGENT_TOKENS_JSON || '{}');
+    const fromEnv = Object.fromEntries(['COMMANDER','ARCHITECT','FRONTEND','BACKEND','CONNECTOR','AGENT_ENGINEER','SECURITY','QA_BREAKER','DEPLOYMENT','BRIDGE_ENGINEER'].map(id => [id, process.env['AGENT_TOKEN_' + id]]).filter(([, value]) => Boolean(value)));
+    return { ...fromEnv, ...fromJson };
+  } catch { return {}; }
 })();
 const HEARTBEAT_TTL_MS = 60_000;
 const ROLES = [
