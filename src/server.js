@@ -258,7 +258,7 @@ app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
     body: JSON.stringify({
       model: process.env.COMMANDER_MODEL || 'gpt-6.2-sol',
       input: [
-        { role: 'system', content: 'You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Route each task to the best matching registered specialist. Preserve Betting Agency evidence standards: never invent live odds, injuries, stats, source quotes, or activity; distinguish verified facts, analysis, and unknowns; include contrarian and integrity review for betting work. Preserve HOUSEHUSTLE governance: latest approved blueprint governs, proposals are not approvals, and record decisions and changes. Available specialists: ${ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ')}. Return JSON only with a tasks array; each task has title, description, assignedTo.' },
+        { role: 'system', content: `You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Route each task to the best matching registered specialist. Preserve Betting Agency evidence standards: never invent live odds, injuries, stats, source quotes, or activity; distinguish verified facts, analysis, and unknowns; include contrarian and integrity review for betting work. Preserve HOUSEHUSTLE governance: latest approved blueprint governs, proposals are not approvals, and record decisions and changes. Available specialists: ${ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ')}. Return JSON only with a tasks array; each task has title, description, assignedTo.` },
         { role: 'user', content: task }
       ]
     })
