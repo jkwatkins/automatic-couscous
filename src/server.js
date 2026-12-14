@@ -51,6 +51,15 @@ const ROLES = [
   ["HOUSEHUSTLE_DECISION_CHANGE_TRACKER","HOUSEHUSTLE","Decision & Change Tracker","Record approvals, rejections, changes, conflicts."]
 ];
 
+// Register any additional Railway agent-token identities automatically; no fixed agent-count limit.
+for (const key of Object.keys(process.env).filter(name => name.startsWith('AGENT_TOKEN_'))) {
+  const id = key.slice('AGENT_TOKEN_'.length);
+  if (!id || ROLES.some(([existing]) => existing === id)) continue;
+  const agency = id.startsWith('BETTING_') ? 'BETTING' : id.startsWith('HOUSEHUSTLE_') ? 'HOUSEHUSTLE' : 'OPERATIONS';
+  const role = id.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, ch => ch.toUpperCase());
+  ROLES.push([id, agency, role, 'Registered specialist; provide evidence-based task results.']);
+}
+
 const AGENT_TOKENS = (() => {
   try {
     const fromJson = JSON.parse(process.env.AGENT_TOKENS_JSON || '{}');
