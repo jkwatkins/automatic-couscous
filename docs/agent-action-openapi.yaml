@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info:
+  title: Agency Operations Room Agent Bridge
+  version: 1.0.0
+  description: >
+    Shared command bridge for Operations Room, Betting Agency, and HOUSEHUSTLE.
+    Configure each custom GPT with its own bearer token and fixed AGENT_ID.
+servers:
+  - url: https://operations-room-bridge-production.up.railway.app
+security:
+  - AgentBearer: []
+components:
+  securitySchemes:
+    AgentBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque per-agent token
+  parameters:
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Fixed agent ID assigned to this GPT. Do not change it.
+    TaskId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Heartbeat:
+      type: object
+      properties:
+        taskId:
+          type: [string, "null"]
+      additionalProperties: false
+    Progress:
+      type: object
+      required: [progress]
+      properties:
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 99
+      additionalProperties: false
+    Completion:
+      type: object
+      properties:
+        result:
+          type: object
+          additionalProperties: true
+      additionalProperties: false
+    Failure:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+      additionalProperties: false
+paths:
+  /api/agents/{agentId}/heartbeat:
+    post:
+      operationId: agentHeartbeat
+      summary: Send authenticated heartbeat
+      parameters: [{$ref: '#/components/parameters/AgentId'}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Heartbeat'}
+      responses:
+        '200':
+          description: Heartbeat accepted
+        '401':
+          description: Invalid agent credential
+  /api/agents/{agentId}/tasks/claim:
+    post:
+      operationId: claimAgentTask
+      summary: Claim the next task assigned to this agent or unassigned
+      parameters: [{$ref: '#/components/parameters/AgentId'}]
+      responses:
+        '200':
+          description: Claimed task or null when none is queued
+  /api/agents/{agentId}/tasks/{id}/progress:
+    post:
+      operationId: reportAgentProgress
+      summary: Report progress on a task assigned to this agent
+      parameters:
+        - {$ref: '#/components/parameters/AgentId'}
+        - {$ref: '#/components/parameters/TaskId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Progress'}
+      responses:
+        '200':
+          description: Progress accepted
+        '401':
+          description: Invalid agent credential
+        '404':
+          description: Task is not assigned to this agent
+  /api/agents/{agentId}/tasks/{id}/complete:
+    post:
+      operationId: completeAgentTask
+      summary: Submit a completed task result
+      parameters:
+        - {$ref: '#/components/parameters/AgentId'}
+        - {$ref: '#/components/parameters/TaskId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Completion'}
+      responses:
+        '200':
+          description: Completion accepted
+  /api/agents/{agentId}/tasks/{id}/fail:
+    post:
+      operationId: failAgentTask
+      summary: Report why an assigned task failed
+      parameters:
+        - {$ref: '#/components/parameters/AgentId'}
+        - {$ref: '#/components/parameters/TaskId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Failure'}
+      responses:
+        '200':
+          description: Failure recorded
