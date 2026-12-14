@@ -19,7 +19,7 @@ const ROLE_GUIDANCE = {
 };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-if (!ROLE_GUIDANCE[AGENT_ID] || !BRIDGE_URL || !TOKEN || !API_KEY || !MODEL) {
+if (!AGENT_ID || !BRIDGE_URL || !TOKEN || !API_KEY || !MODEL) {
   console.error('Agent runtime missing required configuration; refusing to start or report online.');
   process.exit(1);
 }
@@ -42,7 +42,7 @@ async function execute(task) {
     body: JSON.stringify({
       model: MODEL,
       input: [
-        { role: 'system', content: 'You are the ' + AGENT_ID + ' specialist in the Agency Operations Room. ' + ROLE_GUIDANCE[AGENT_ID] + ' Provide a concise, actionable result. State uncertainties; never claim to have changed external systems unless a tool actually did so.' },
+        { role: 'system', content: 'You are the ' + AGENT_ID + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[AGENT_ID] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' Provide a concise, actionable result. State uncertainties; never claim to have changed external systems unless a tool actually did so.' },
         { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nReturn your findings, completed work, blockers, and recommended next action.' }
       ]
     })
