@@ -1,0 +1,225 @@
+'use strict';
+
+const express = require('express');
+const { Pool } = require('pg');
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '256kb' }));
+
+const PORT = Number(process.env.PORT || 8080);
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
+const AGENT_TOKENS = (() => {
+  try { return JSON.parse(process.env.AGENT_TOKENS_JSON || '{}'); }
+  catch { return {}; }
+})();
+const HEARTBEAT_TTL_MS = 60_000;
+const ROLES = [
+  ['COMMANDER', 'Coordination, assignment, conflict resolution, integration'],
+  ['ARCHITECT', 'System architecture'],
+  ['FRONTEND', 'Dashboard UI'],
+  ['BACKEND', 'APIs and data'],
+  ['CONNECTOR', 'External integrations'],
+  ['AGENT_ENGINEER', 'Agent runtime and registry'],
+  ['SECURITY', 'Credentials and permissions'],
+  ['QA_BREAKER', 'Testing and defect discovery'],
+  ['DEPLOYMENT', 'Builds and releases'],
+  ['BRIDGE_ENGINEER', 'Bridge reliability']
+];
+
+const pool = process.env.DATABASE_URL ? new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false },
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000
+}) : null;
+
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const crypto = require('crypto');
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function bearer(req) {
+  const h = req.headers.authorization || '';
+  return h.startsWith('Bearer ') ? h.slice(7) : '';
+}
+function requireAdmin(req, res, next) {
+  if (!safeEqual(bearer(req), ADMIN_TOKEN)) return res.status(401).json({ error: 'Unauthorized' });
+  next();
+}
+function requireAgent(req, res, next) {
+  const id = String(req.params.agentId || req.body.agentId || '');
+  const expected = AGENT_TOKENS[id];
+  if (!expected || !safeEqual(bearer(req), expected)) return res.status(401).json({ error: 'Unauthorized agent' });
+  req.agentId = id;
+  next();
+}
+async function dbReady() {
+  if (!pool) throw new Error('DATABASE_URL is not configured');
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS agents (
+      id TEXT PRIMARY KEY, role TEXT NOT NULL, description TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'offline', last_heartbeat TIMESTAMPTZ,
+      current_task_id UUID, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS tasks (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(), title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '', assigned_to TEXT,
+      status TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0,
+      result JSONB, error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS events (
+      id BIGSERIAL PRIMARY KEY, type TEXT NOT NULL, agent_id TEXT,
+      task_id UUID, message TEXT NOT NULL, data JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS tasks_status_created_idx ON tasks(status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS events_created_idx ON events(created_at DESC);
+  `);
+  for (const [id, description] of ROLES) {
+    await pool.query(
+      'INSERT INTO agents(id, role, description) VALUES($1,$1,$2) ON CONFLICT(id) DO UPDATE SET description=EXCLUDED.description',
+      [id, description]
+    );
+  }
+}
+async function event(type, message, agentId = null, taskId = null, data = null) {
+  await pool.query(
+    'INSERT INTO events(type, message, agent_id, task_id, data) VALUES($1,$2,$3,$4,$5)',
+    [type, message, agentId, taskId, data]
+  );
+}
+function asyncRoute(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+app.get('/api/health', asyncRoute(async (_req, res) => {
+  let database = 'not_configured';
+  if (pool) {
+    try { await pool.query('SELECT 1'); database = 'connected'; }
+    catch { database = 'disconnected'; }
+  }
+  res.status(database === 'connected' ? 200 : 503).json({
+    status: database === 'connected' ? 'healthy' : 'degraded',
+    database,
+    service: 'Agency Operations Room Bridge',
+    agentsOnline: null,
+    note: 'Agent presence is determined by authenticated heartbeats.'
+  });
+}));
+
+app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
+  await pool.query("UPDATE agents SET status='offline' WHERE last_heartbeat IS NULL OR last_heartbeat < NOW() - INTERVAL '60 seconds'");
+  const { rows } = await pool.query('SELECT id, role, description, status, last_heartbeat, current_task_id FROM agents ORDER BY id');
+  res.json({ agents: rows });
+}));
+
+app.get('/api/tasks', requireAdmin, asyncRoute(async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM tasks ORDER BY created_at DESC LIMIT 200');
+  res.json({ tasks: rows });
+}));
+
+app.get('/api/events', requireAdmin, asyncRoute(async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM events ORDER BY id DESC LIMIT 100');
+  res.json({ events: rows.reverse() });
+}));
+
+app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
+  const title = String(req.body.title || '').trim();
+  if (!title) return res.status(400).json({ error: 'title is required' });
+  const description = String(req.body.description || '');
+  const assignedTo = req.body.assignedTo ? String(req.body.assignedTo) : null;
+  if (assignedTo && !ROLES.some(([id]) => id === assignedTo)) return res.status(400).json({ error: 'Unknown agent role' });
+  const { rows } = await pool.query(
+    'INSERT INTO tasks(title, description, assigned_to) VALUES($1,$2,$3) RETURNING *',
+    [title, description, assignedTo]
+  );
+  await event('task.created', `Task created: ${title}`, null, rows[0].id);
+  res.status(201).json({ task: rows[0] });
+}));
+
+app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query(
+    "UPDATE agents SET status='online', last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id",
+    [req.agentId, req.body.taskId || null]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Agent role not registered' });
+  await event('agent.heartbeat', `${req.agentId} heartbeat received`, req.agentId, req.body.taskId || null);
+  res.json({ agent: rows[0] });
+}));
+
+app.post('/api/tasks/:id/progress', requireAdmin, asyncRoute(async (req, res) => {
+  const progress = Math.max(0, Math.min(100, Number(req.body.progress)));
+  if (!Number.isFinite(progress)) return res.status(400).json({ error: 'progress must be numeric' });
+  const { rows } = await pool.query("UPDATE tasks SET progress=$2,status='running',updated_at=NOW() WHERE id=$1 RETURNING *", [req.params.id, progress]);
+  if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+  await event('task.progress', `Task progress: ${progress}%`, null, req.params.id, { progress });
+  res.json({ task: rows[0] });
+}));
+
+app.post('/api/tasks/:id/complete', requireAdmin, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query("UPDATE tasks SET status='completed',progress=100,result=$2,updated_at=NOW() WHERE id=$1 RETURNING *", [req.params.id, req.body.result || null]);
+  if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+  await event('task.completed', 'Task completed', null, req.params.id);
+  res.json({ task: rows[0] });
+}));
+
+app.post('/api/tasks/:id/fail', requireAdmin, asyncRoute(async (req, res) => {
+  const reason = String(req.body.reason || 'Unspecified failure').slice(0, 2000);
+  const { rows } = await pool.query("UPDATE tasks SET status='failed',error=$2,updated_at=NOW() WHERE id=$1 RETURNING *", [req.params.id, reason]);
+  if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+  await event('task.failed', 'Task failed', null, req.params.id, { reason });
+  res.json({ task: rows[0] });
+}));
+
+app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
+  if (!process.env.OPENAI_API_KEY) return res.status(503).json({ error: 'OPENAI_API_KEY is not configured on the server' });
+  const task = String(req.body.task || '').trim();
+  if (!task) return res.status(400).json({ error: 'task is required' });
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: process.env.COMMANDER_MODEL || 'gpt-6-mini',
+      input: [
+        { role: 'system', content: 'You are COMMANDER for the Agency Operations Room. Break work into concise tasks assigned only to these roles: ARCHITECT, FRONTEND, BACKEND, CONNECTOR, AGENT_ENGINEER, SECURITY, QA_BREAKER, DEPLOYMENT, BRIDGE_ENGINEER. Return JSON only with a tasks array; each task has title, description, assignedTo.' },
+        { role: 'user', content: task }
+      ]
+    })
+  });
+  const payload = await response.json();
+  if (!response.ok) return res.status(502).json({ error: 'OpenAI request failed', status: response.status, detail: payload.error?.message || 'Unknown upstream error' });
+  const output = (payload.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n');
+  let plan;
+  try { plan = JSON.parse(output); } catch { return res.status(502).json({ error: 'Commander returned invalid JSON', output }); }
+  if (!Array.isArray(plan.tasks)) return res.status(502).json({ error: 'Commander response did not include tasks' });
+  const created = [];
+  for (const item of plan.tasks.slice(0, 20)) {
+    if (!ROLES.some(([id]) => id === item.assignedTo && id !== 'COMMANDER')) continue;
+    const result = await pool.query('INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING *',
+      [String(item.title || 'Untitled task').slice(0,200), String(item.description || '').slice(0,5000), item.assignedTo]);
+    created.push(result.rows[0]);
+    await event('task.created', `Commander assigned: ${result.rows[0].title}`, 'COMMANDER', result.rows[0].id);
+  }
+  res.status(201).json({ tasks: created });
+}));
+
+app.use((err, _req, res, _next) => {
+  // Do not log request headers or credentials.
+  console.error('Request failed:', err.message);
+  res.status(500).json({ error: 'Internal server error' });
+});
+
+(async () => {
+  try {
+    await dbReady();
+    app.listen(PORT, '0.0.0.0', () => console.log(`Operations Room bridge listening on ${PORT}`));
+  } catch (err) {
+    console.error('Startup failed:', err.message);
+    process.exit(1);
+  }
+})();
