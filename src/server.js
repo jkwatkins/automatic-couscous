@@ -298,7 +298,17 @@ app.use((err, _req, res, _next) => {
 (async () => {
   try {
     await dbReady();
-    app.listen(PORT, '0.0.0.0', () => console.log(`Operations Room bridge listening on ${PORT}`));
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Operations Room bridge listening on ${PORT}`);
+      if (process.env.ENABLE_AGENT_WORKERS === 'true') {
+        const { spawn } = require('child_process');
+        const supervisor = spawn(process.execPath, [path.join(__dirname, 'supervisor.js')], {
+          env: { ...process.env, BRIDGE_URL: process.env.BRIDGE_URL || `http://127.0.0.1:${PORT}` },
+          stdio: 'inherit'
+        });
+        supervisor.on('exit', code => console.error('Agent supervisor exited with code:', code));
+      }
+    });
   } catch (err) {
     console.error('Startup failed:', err.message);
     process.exit(1);
