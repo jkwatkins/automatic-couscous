@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agency Operations Room</title>
+<style>
+:root{color-scheme:dark;--bg:#090811;--panel:#141121;--panel2:#1b1630;--purple:#8d5cff;--gold:#f4c96b;--muted:#a9a2bd;--line:#302746;--green:#55d6a0;--red:#ff7186}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0%,#24133c 0,transparent 40%),var(--bg);color:#f7f3ff;font:15px/1.45 Inter,system-ui,sans-serif}
+header{padding:22px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}.mark{width:40px;height:40px;border-radius:13px;background:linear-gradient(135deg,var(--purple),#4a2a91);display:grid;place-items:center;color:white;font-weight:900;font-size:20px;box-shadow:0 0 30px #8d5cff44}
+h1{font-size:19px;margin:0;letter-spacing:.04em}small,.muted{color:var(--muted)}.sub{font-size:12px;color:var(--muted)}
+main{max-width:1180px;margin:auto;padding:22px;display:grid;gap:18px}.top{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{background:linear-gradient(180deg,#19142a,#110e1c);border:1px solid var(--line);border-radius:18px;padding:17px;box-shadow:0 12px 35px #0003}
+.kicker{font-size:11px;letter-spacing:.13em;color:var(--gold);text-transform:uppercase}.value{font-size:26px;font-weight:800;margin-top:7px}.sectionhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}h2{font-size:16px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.agents{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.agent{background:#100d1b;border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.agent b{font-size:12px;letter-spacing:.04em}.agent small{display:block;font-size:11px;margin-top:3px}.status{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}.status.online{color:var(--green)}
+button{background:linear-gradient(135deg,#9667ff,#6e40d4);color:white;border:0;border-radius:10px;padding:11px 15px;font-weight:700;cursor:pointer}button.secondary{background:#28213b;border:1px solid var(--line)}input,textarea,select{width:100%;background:#0d0a17;border:1px solid var(--line);border-radius:10px;color:white;padding:11px;font:inherit}textarea{min-height:90px;resize:vertical}.formrow{display:flex;gap:9px;align-items:center}.formrow>*{flex:1}
+.task{padding:11px 0;border-bottom:1px solid var(--line)}.task:last-child{border:0}.tasktitle{font-weight:700}.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 8px;font-size:10px;color:var(--gold);margin-left:7px}
+.login{display:flex;gap:8px;align-items:center;max-width:460px}.login input{min-width:180px}.event{font-size:12px;padding:8px 0;border-bottom:1px solid #292238;color:#d9d2e8}.event:last-child{border:0}
+.hidden{display:none}.warning{color:var(--gold);font-size:12px}.err{color:var(--red);font-size:12px}
+@media(max-width:700px){main{padding:14px}.top{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.agents{grid-template-columns:1fr 1fr}header{padding:16px}.login{width:100%}.login input{min-width:0}}
+</style></head>
+<body>
+<header><div class="brand"><div class="mark">A</div><div><h1>AGENCY OPERATIONS ROOM</h1><div class="sub">CENTRAL BRIDGE · COMMAND & CONTROL</div></div></div>
+<div class="login"><input id="token" type="password" placeholder="Admin access token" autocomplete="off"><button id="connect">Connect</button><button id="disconnect" class="secondary hidden">Lock</button></div></header>
+<main>
+<div id="notice" class="warning">Locked view. Enter the admin token from your secure Railway environment variables to view live operations.</div>
+<div class="top"><div class="card"><div class="kicker">Bridge health</div><div id="health" class="value">LOCKED</div><div id="healthsub" class="sub">Waiting for secure connection</div></div><div class="card"><div class="kicker">Agents online</div><div id="online" class="value">— / 10</div><div class="sub">Only verified heartbeats count</div></div><div class="card"><div class="kicker">Open tasks</div><div id="open" class="value">—</div><div class="sub">Queued and in progress</div></div></div>
+<div class="grid">
+<section class="card"><div class="sectionhead"><h2>Agent roster</h2><span class="sub">10 roles · real heartbeat status</span></div><div id="agents" class="agents"><div class="muted">Connect to load agents.</div></div></section>
+<section class="card"><div class="sectionhead"><h2>Command console</h2><span class="sub">Create a task</span></div><form id="taskform"><input id="title" placeholder="Task title" required><div style="height:9px"></div><textarea id="description" placeholder="What needs to get done?"></textarea><div style="height:9px"></div><div class="formrow"><select id="assignee"><option value="">Auto / unassigned</option><option>ARCHITECT</option><option>FRONTEND</option><option>BACKEND</option><option>CONNECTOR</option><option>AGENT_ENGINEER</option><option>SECURITY</option><option>QA_BREAKER</option><option>DEPLOYMENT</option><option>BRIDGE_ENGINEER</option></select><button>Create task</button></div></form><p id="taskmsg" class="sub"></p></section>
+<section class="card"><div class="sectionhead"><h2>Task queue</h2><span class="sub">Latest 200</span></div><div id="tasks" class="muted">Connect to load tasks.</div></section>
+<section class="card"><div class="sectionhead"><h2>Live event stream</h2><span class="sub">Latest bridge activity</span></div><div id="events" class="muted">Connect to load events.</div></section>
+</div>
+</main>
+<script>
+let adminToken='';
+const $=id=>document.getElementById(id);
+async function api(path,opts={}){const res=await fetch(path,{...opts,headers:{'Content-Type':'application/json','Authorization':'Bearer '+adminToken,...opts.headers}});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||('HTTP '+res.status));return data}
+function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function statusClass(s){return s==='online'?'status online':'status'}
+async function refresh(){if(!adminToken)return;try{const [health,agents,tasks,events]=await Promise.all([fetch('/api/health').then(r=>r.json()),api('/api/agents'),api('/api/tasks'),api('/api/events')]);$('health').textContent=health.status==='healthy'?'ONLINE':'DEGRADED';$('healthsub').textContent='Database: '+health.database;$('online').textContent=agents.agents.filter(a=>a.status==='online').length+' / 10';$('open').textContent=tasks.tasks.filter(t=>['queued','running'].includes(t.status)).length;$('agents').innerHTML=agents.agents.map(a=>'<div class="agent"><div><b>'+safe(a.role)+'</b><small>'+safe(a.description)+'</small></div><span class="'+statusClass(a.status)+'">'+safe(a.status)+'</span></div>').join('');$('tasks').innerHTML=tasks.tasks.length?tasks.tasks.map(t=>'<div class="task"><div class="tasktitle">'+safe(t.title)+'<span class="pill">'+safe(t.status)+'</span></div><div class="sub">'+safe(t.assigned_to||'Unassigned')+' · '+safe(t.progress)+'%</div></div>').join(''):'<div class="muted">No tasks yet.</div>';$('events').innerHTML=events.events.length?events.events.slice().reverse().map(e=>'<div class="event">'+safe(new Date(e.created_at).toLocaleTimeString())+' · '+safe(e.message)+'</div>').join(''):'<div class="muted">No events yet.</div>';$('notice').textContent='Connected securely · refreshes every 5 seconds';$('notice').className='sub';}catch(e){$('notice').textContent=e.message;$('notice').className='err';}}
+$('connect').onclick=async()=>{adminToken=$('token').value.trim();if(!adminToken)return;$('token').value='';$('connect').classList.add('hidden');$('disconnect').classList.remove('hidden');await refresh();if(!adminToken){$('connect').classList.remove('hidden')}};$('disconnect').onclick=()=>{adminToken='';$('connect').classList.remove('hidden');$('disconnect').classList.add('hidden');$('health').textContent='LOCKED';$('online').textContent='— / 10';$('open').textContent='—';$('agents').textContent='Locked';$('tasks').textContent='Locked';$('events').textContent='Locked';$('notice').textContent='Locked view.'};
+$('taskform').onsubmit=async e=>{e.preventDefault();try{await api('/api/tasks',{method:'POST',body:JSON.stringify({title:$('title').value,description:$('description').value,assignedTo:$('assignee').value||null})});$('title').value='';$('description').value='';$('taskmsg').textContent='Task added.';await refresh()}catch(err){$('taskmsg').textContent=err.message}};
+setInterval(()=>{if(adminToken)refresh()},5000);
+</script></body></html>
