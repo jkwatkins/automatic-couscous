@@ -72,6 +72,26 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 @media(max-width:680px){.room-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.room-stage{height:140px}.room-agent{padding:9px}}
 @media(max-width:380px){.room-grid{grid-template-columns:1fr}.room-stage{height:155px}}
 
+
+/* True 3D multi-camera command room */
+#cameraView{display:none;min-width:0}
+#cameraView.active{display:block}
+.camera-shell{border:1px solid #392b50;border-radius:18px;overflow:hidden;background:linear-gradient(145deg,#171126,#08070e);box-shadow:0 18px 55px #0007}
+.camera-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;flex-wrap:wrap}
+.camera-top h3{margin:0;font-size:15px}
+.camera-top p{margin:3px 0 0;color:var(--muted);font-size:10px}
+.camera-selectors{display:flex;gap:7px;flex-wrap:wrap;padding:0 14px 12px}
+.camera-selectors button{background:#211a30;border:1px solid #3b2c52;color:#c9bddc;font-size:10px;padding:9px 12px}
+.camera-selectors button.active{background:linear-gradient(135deg,#8959df,#52309c);color:white;border-color:#aa87ff}
+#threeRoom{display:block;width:100%;height:min(68vh,650px);min-height:380px;background:#080711;touch-action:none}
+.camera-bottom{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 15px;border-top:1px solid #302541;color:#a99fba;font-size:10px;flex-wrap:wrap}
+.camera-detail{padding:12px 15px;border-top:1px solid #302541;background:#100c19;color:#b9aecb;font-size:11px;min-height:43px}
+.camera-detail strong{color:white}
+.camera-key{display:flex;gap:13px;flex-wrap:wrap}
+.camera-key span{display:flex;align-items:center;gap:5px}
+.camera-key i{width:7px;height:7px;border-radius:50%;display:inline-block}
+@media(max-width:600px){#threeRoom{height:55vh;min-height:340px}.camera-top{padding:12px}.camera-selectors{gap:5px}.camera-selectors button{padding:8px 9px;font-size:9px}}
+
 </style>
 </head>
 <body>
@@ -81,7 +101,7 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 </header>
 <main>
  <div class="hero"><div><div class="eyebrow">Command & control</div><h2>Agent Operations</h2><p>Live visibility into registered workers, tasks, and project activity.</p></div><div class="health"><span id="healthdot" class="dot"></span><span id="healthtext">Awaiting secure connection</span><span id="updated"></span></div></div>
- <div class="view-switch" role="group" aria-label="Operations Room view"><button id="dashboardTab" aria-pressed="true">Dashboard</button><button id="roomTab" class="secondary" aria-pressed="false">3D Operations Room</button></div>
+ <div class="view-switch" role="group" aria-label="Operations Room view"><button id="dashboardTab" aria-pressed="true">Dashboard</button><button id="roomTab" class="secondary" aria-pressed="false">Workstation Cards</button><button id="cameraTab" class="secondary" aria-pressed="false">3D Camera Room</button></div>
  <div id="dashboardView">
  <div id="notice" class="locked">Dashboard locked. Enter the admin token stored in Railway to view live data.</div>
  <section class="kpis">
@@ -112,6 +132,8 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
   <section class="panel"><div class="panel-head"><h3>Task queue</h3><span class="sub">Latest bridge tasks</span></div><div id="tasks" class="task-list"><div class="empty">Connect to load tasks.</div></div></section>
   <section class="panel"><div class="panel-head"><h3>Live activity</h3><span class="sub">Authenticated bridge events</span></div><div id="events" class="event-list"><div class="empty">Connect to load activity.</div></div></section>
  </div>
+
+ <section id="cameraView" aria-label="3D multi-camera operations room"><div class="camera-shell"><div class="camera-top"><div><h3 id="cameraTitle">BETTING AGENCY · ROOM CAMERA</h3><p id="cameraSubtitle">Live 3D view · drag to orbit · scroll or pinch to zoom</p></div><div class="camera-key"><span><i style="background:#35efa2;box-shadow:0 0 8px #35efa2"></i>Working</span><span><i style="background:#f0bd62"></i>Standing by</span><span><i style="background:#ff526e"></i>Error</span></div></div><div class="camera-selectors" role="group" aria-label="Room cameras"><button data-camera="BETTING" class="active">CAM 01 · BETTING</button><button data-camera="HOUSEHUSTLE">CAM 02 · HOUSEHUSTLE</button><button data-camera="OPERATIONS">CAM 03 · OPERATIONS</button><button data-camera="BLANK">CAM 04 · RESERVED</button></div><canvas id="threeRoom" aria-label="Interactive 3D agent room. Drag to look around."></canvas><div class="camera-bottom"><span id="cameraCount">Connecting to bridge…</span><span>Drag: look around · Pinch/scroll: zoom · Tap a workstation: inspect agent</span></div><div id="cameraDetail" class="camera-detail">Select an agent workstation to inspect its live status and assigned task.</div></div></section>
  <div class="foot">Statuses come from authenticated bridge heartbeats. A registered identity is not proof that an external ChatGPT workstream is connected.</div>
  </div>
  <section id="roomView" aria-label="3D Operations Room"><div class="room-heading"><div><h3>Agent Workstations</h3><p>Each desk reflects the agent’s actual bridge status and assigned task.</p></div><div class="room-legend"><span>🟢 Working</span><span>🟡 Standing by</span><span>🔴 Error</span></div></div><div id="roomGrid" class="room-grid"><div class="empty">Connect to load workstations.</div></div><div id="roomDetails" class="room-details">Select an agent workstation to inspect its current activity.</div></section>
@@ -129,8 +151,8 @@ function renderRoom(){const grid=$('roomGrid');if(!grid)return;const list=allAge
 function selectRoomAgent(id){const a=allAgents.find(x=>x.id===id);if(!a)return;const state=agentState(a);$('roomDetails').innerHTML='<strong>'+safe(a.role)+'</strong> · '+safe(a.agency)+'<br>Status: '+stateLabel(state)+' · Last heartbeat: '+safe(timeAgo(a.last_heartbeat))+'<br>Current task: '+safe(a.current_task_title||'None')+(a.last_error?'<br>Error: '+safe(a.last_error):'');document.querySelectorAll('.room-agent').forEach(el=>el.classList.toggle('selected',el.dataset.agent===id))}
 $('roomGrid').addEventListener('click',e=>{const card=e.target.closest('.room-agent');if(card)selectRoomAgent(card.dataset.agent)});
 $('roomGrid').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('room-agent')){e.preventDefault();selectRoomAgent(e.target.dataset.agent)}});
-function setView(view){const room=view==='room';$('dashboardView').classList.toggle('hidden',room);$('roomView').classList.toggle('active',room);$('dashboardTab').setAttribute('aria-pressed',String(!room));$('roomTab').setAttribute('aria-pressed',String(room));$('dashboardTab').classList.toggle('secondary',room);$('roomTab').classList.toggle('secondary',!room)}
-$('dashboardTab').onclick=()=>setView('dashboard');$('roomTab').onclick=()=>setView('room');
+function setView(view){const dashboard=view==='dashboard',cards=view==='room',camera=view==='camera';$('dashboardView').classList.toggle('hidden',!dashboard);$('roomView').classList.toggle('active',cards);$('cameraView').classList.toggle('active',camera);$('dashboardTab').setAttribute('aria-pressed',String(dashboard));$('roomTab').setAttribute('aria-pressed',String(cards));$('cameraTab').setAttribute('aria-pressed',String(camera));$('dashboardTab').classList.toggle('secondary',!dashboard);$('roomTab').classList.toggle('secondary',!cards);$('cameraTab').classList.toggle('secondary',!camera);if(camera)window.dispatchEvent(new Event('operations-camera-visible'))}
+$('dashboardTab').onclick=()=>setView('dashboard');$('roomTab').onclick=()=>setView('room');$('cameraTab').onclick=()=>setView('camera');
 function renderTasks(tasks){$('tasks').innerHTML=tasks.length?tasks.map(t=>'<div class="task"><div class="task-title">'+safe(t.title)+'<span class="pill">'+safe(t.status)+'</span></div><div class="task-meta">'+safe(t.assigned_to||'Unassigned')+' · '+Number(t.progress||0)+'% · '+timeAgo(t.updated_at)+'</div><div class="progress"><span style="width:'+Math.max(0,Math.min(100,Number(t.progress)||0))+'%"></span></div>'+(t.error?'<div class="message error">'+safe(t.error)+'</div>':'')+'</div>').join(''):'<div class="empty">No tasks recorded yet.</div>'}
 function renderEvents(events){$('events').innerHTML=events.length?events.slice().reverse().map(e=>'<div class="event"><time>'+safe(new Date(e.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'</time><div>'+safe(e.message)+'</div></div>').join(''):'<div class="empty">No bridge events yet.</div>'}
 async function refresh(){if(refreshing)return;refreshing=true;try{const health=await fetch('/api/health').then(r=>r.json());if(!adminToken){const status=await fetch('/api/public/agent-status',{cache:'no-store'}).then(r=>r.json());allAgents=status.agents||[];const counts=status.taskCounts||{};const online=allAgents.filter(a=>a.status==='online').length;$('total').textContent=allAgents.length;$('online').textContent=online;$('active').textContent=Number(counts.queued||0)+Number(counts.running||0);$('completed').textContent=Number(counts.completed||0);$('healthdot').className='dot '+(health.status==='healthy'?'ok':'bad');$('healthtext').textContent=health.status==='healthy'?'Bridge healthy':'Bridge degraded';$('updated').textContent='· '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});$('notice').textContent='Live read-only heartbeat board · task details require admin access';$('notice').className='locked';renderAgents();$('tasks').innerHTML='<div class="empty">Connect with admin access to view task details.</div>';$('events').innerHTML='<div class="empty">Connect with admin access to view the activity feed.</div>';return;}const [agents,tasks,events]=await Promise.all([api('/api/agents'),api('/api/tasks'),api('/api/events')]);allAgents=agents.agents||[];const online=allAgents.filter(a=>a.status==='online').length;$('total').textContent=allAgents.length;$('online').textContent=online;$('active').textContent=(tasks.tasks||[]).filter(t=>['queued','running'].includes(t.status)).length;$('completed').textContent=(tasks.tasks||[]).filter(t=>t.status==='completed').length;$('healthdot').className='dot '+(health.status==='healthy'?'ok':'bad');$('healthtext').textContent=health.status==='healthy'?'Bridge healthy':'Bridge degraded';$('updated').textContent='· '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});$('notice').textContent='Secure connection active · live data refreshes every 5 seconds';$('notice').className='message success';renderAgents();renderTasks(tasks.tasks||[]);renderEvents(events.events||[]);const current=$('assignee').value;$('assignee').innerHTML='<option value="">Auto / unassigned</option>'+allAgents.map(a=>'<option value="'+safe(a.id)+'">'+safe(a.agency)+' · '+safe(a.role)+'</option>').join('');$('assignee').value=current;}catch(e){$('notice').textContent=e.message;$('notice').className='message error';$('healthdot').className='dot bad';$('healthtext').textContent='Connection issue';}finally{refreshing=false}}
@@ -142,5 +164,174 @@ $('taskform').onsubmit=async e=>{e.preventDefault();$('taskmsg').textContent='Ad
 $('commanderform').onsubmit=async e=>{e.preventDefault();const task=$('command').value.trim();if(!task)return;$('commanderbtn').disabled=true;$('commandmsg').textContent='Commander is planning specialist assignments…';$('commandmsg').className='message';try{const swarm=/\bSWARM\b/i.test(task);const cleanTask=task.replace(/\bSWARM\b\s*:?\s*/i,'').trim();const result=await api('/api/commander/plan',{method:'POST',body:JSON.stringify({task:cleanTask||task,mode:swarm?'swarm':'independent'})});$('command').value='';$('commandmsg').textContent=(result.tasks||[]).length+(swarm?' coordinated SWARM task(s)':' independent specialist task')+' added to the queue.';$('commandmsg').className='message success';await refresh()}catch(err){$('commandmsg').textContent=err.message;$('commandmsg').className='message error'}finally{$('commanderbtn').disabled=false}};
 refresh();setInterval(()=>refresh(),5000);
 </script>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js';
+
+const canvas=document.getElementById('threeRoom');
+const title=document.getElementById('cameraTitle');
+const subtitle=document.getElementById('cameraSubtitle');
+const count=document.getElementById('cameraCount');
+const detail=document.getElementById('cameraDetail');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x090711);
+scene.fog=new THREE.Fog(0x090711,24,54);
+const camera=new THREE.PerspectiveCamera(48,1,.1,100);
+camera.position.set(0,11,17);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.dampingFactor=.07;controls.minDistance=7;controls.maxDistance=29;controls.maxPolarAngle=Math.PI*.48;controls.target.set(0,1.1,0);
+scene.add(new THREE.HemisphereLight(0xbba5ff,0x21172c,2.0));
+const keyLight=new THREE.DirectionalLight(0xffe8ca,2.5);keyLight.position.set(-7,13,9);keyLight.castShadow=true;keyLight.shadow.mapSize.set(1024,1024);scene.add(keyLight);
+const fillLight=new THREE.PointLight(0x8455ff,38,32);fillLight.position.set(8,7,-7);scene.add(fillLight);
+const rooms={};
+const agentObjects=new Map();
+let currentCamera='BETTING',latestAgents=[],selectedId=null,hasSize=false;
+const mats={
+floor:new THREE.MeshStandardMaterial({color:0x171323,roughness:.92}),
+wall:new THREE.MeshStandardMaterial({color:0x211a31,roughness:.9}),
+trim:new THREE.MeshStandardMaterial({color:0x8a62c8,metalness:.55,roughness:.35}),
+desk:new THREE.MeshStandardMaterial({color:0x805a3d,roughness:.62}),
+deskEdge:new THREE.MeshStandardMaterial({color:0xc2945e,metalness:.2,roughness:.4}),
+chair:new THREE.MeshStandardMaterial({color:0x4c3767,roughness:.8}),
+skin:new THREE.MeshStandardMaterial({color:0xd6a17c,roughness:.85}),
+shirt:[0x9364d9,0x398ba5,0xb67a48,0x9b527c,0x54896c,0x8b6b4c].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.82})),
+monitorFrame:new THREE.MeshStandardMaterial({color:0x353044,metalness:.65,roughness:.32}),
+screenOff:new THREE.MeshStandardMaterial({color:0x05070d,emissive:0x02030a,roughness:.3}),
+screenOn:new THREE.MeshStandardMaterial({color:0x0b6b4b,emissive:0x19f39b,emissiveIntensity:2.6,roughness:.2}),
+error:new THREE.MeshStandardMaterial({color:0xb92f4d,emissive:0xff244f,emissiveIntensity:1.4})
+};
+function mesh(geo,mat,parent,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
+function labelSprite(text,color='#e9ddff'){
+ const c=document.createElement('canvas');c.width=512;c.height=128;const x=c.getContext('2d');
+ x.fillStyle='rgba(12,8,22,.88)';x.beginPath();x.roundRect(8,8,496,112,22);x.fill();
+ x.strokeStyle='rgba(166,123,255,.75)';x.lineWidth=4;x.stroke();
+ x.font='bold 34px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle=color;x.fillText(String(text).slice(0,27),256,64);
+ const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));sp.scale.set(3.0,.75,1);return sp;
+}
+function makeRoom(id){
+ const group=new THREE.Group();scene.add(group);rooms[id]=group;
+ const floor=mesh(new THREE.BoxGeometry(20,.25,17),mats.floor,group,0,-.2,0);
+ const back=mesh(new THREE.BoxGeometry(20,5,.22),mats.wall,group,0,2.3,-8.4);
+ const left=mesh(new THREE.BoxGeometry(.22,5,17),mats.wall,group,-10,2.3,0);
+ const right=mesh(new THREE.BoxGeometry(.22,5,17),mats.wall,group,10,2.3,0);
+ mesh(new THREE.BoxGeometry(20,.12,.24),mats.trim,group,0,4.75,-8.25);
+ mesh(new THREE.BoxGeometry(.24,.12,17),mats.trim,group,-9.85,4.75,0);
+ mesh(new THREE.BoxGeometry(.24,.12,17),mats.trim,group,9.85,4.75,0);
+ const sign=labelSprite(id==='BETTING'?'BETTING AGENCY':id==='HOUSEHUSTLE'?'HOUSEHUSTLE':'OPERATIONS ROOM','#f2d58b');
+ sign.position.set(0,4.05,-8.18);sign.scale.set(5.6,1.4,1);group.add(sign);
+ const ceiling=mesh(new THREE.BoxGeometry(19.7,.12,16.7),new THREE.MeshStandardMaterial({color:0x161020,transparent:true,opacity:.22}),group,0,4.95,0);
+ return group;
+}
+for(const id of ['BETTING','HOUSEHUSTLE','OPERATIONS'])makeRoom(id);
+function makeDesk(agent,index,room){
+ const root=new THREE.Group();room.add(root);
+ const cols=4,spacingX=4.45,spacingZ=3.65;
+ const x=(index%cols-(cols-1)/2)*spacingX;
+ const z=(Math.floor(index/cols)-1)*spacingZ+1.0;
+ root.position.set(x,0,z);
+ const top=mesh(new THREE.BoxGeometry(3.05,.18,1.55),mats.desk,root,0,1.42,0);
+ mesh(new THREE.BoxGeometry(3.1,.07,1.6),mats.deskEdge,root,0,1.52,0);
+ for(const dx of [-1.35,1.35])for(const dz of [-.62,.62])mesh(new THREE.BoxGeometry(.11,1.35,.11),mats.desk,root,dx,.72,dz);
+ const monitor=mesh(new THREE.BoxGeometry(1.22,.83,.12),mats.monitorFrame,root,.25,2.05,-.48);
+ const screen=mesh(new THREE.BoxGeometry(1.04,.64,.025),mats.screenOff,root,.25,2.05,-.405);
+ mesh(new THREE.BoxGeometry(.12,.36,.12),mats.monitorFrame,root,.25,1.58,-.45);
+ mesh(new THREE.BoxGeometry(.65,.06,.35),mats.monitorFrame,root,.25,1.42,-.42);
+ const keyboard=mesh(new THREE.BoxGeometry(.85,.055,.28),mats.monitorFrame,root,-.45,1.55,.35);
+ const seat=mesh(new THREE.BoxGeometry(.9,.18,.82),mats.chair,root,-.45,.78,1.05);
+ mesh(new THREE.BoxGeometry(.86,.9,.16),mats.chair,root,-.45,1.25,1.43);
+ mesh(new THREE.CylinderGeometry(.07,.07,.62,8),mats.monitorFrame,root,-.45,.42,1.05);
+ const avatar=new THREE.Group();root.add(avatar);
+ const body=mesh(new THREE.CapsuleGeometry(.32,.62,4,8),mats.shirt[index% mats.shirt.length],avatar,-.45,1.62,.9);
+ const head=mesh(new THREE.SphereGeometry(.24,16,12),mats.skin,avatar,-.45,2.22,.72);
+ const armL=mesh(new THREE.CapsuleGeometry(.105,.52,3,7),mats.skin,avatar,-.82,1.75,.52);armL.rotation.z=-.75;armL.rotation.x=-.3;
+ const armR=mesh(new THREE.CapsuleGeometry(.105,.52,3,7),mats.skin,avatar,-.08,1.75,.52);armR.rotation.z=.75;armR.rotation.x=-.3;
+ const legs=new THREE.Group();avatar.add(legs);
+ for(const dx of [-.62,-.28]){const leg=mesh(new THREE.CapsuleGeometry(.12,.55,3,7),mats.chair,legs,-.45+dx,1.05,1.18);leg.rotation.x=Math.PI/2.9;}
+ const away=new THREE.Group();root.add(away);away.visible=false;
+ const warning=mesh(new THREE.OctahedronGeometry(.34),mats.error,root,.25,3.0,-.45);
+ warning.visible=false;
+ const name=labelSprite(agent.role||agent.id);name.position.set(0,3.25,.0);name.scale.set(2.8,.7,1);root.add(name);
+ const halo=mesh(new THREE.RingGeometry(.78,.9,32),new THREE.MeshBasicMaterial({color:0x35efa2,side:THREE.DoubleSide}),root,0,.035,0);halo.rotation.x=-Math.PI/2;halo.visible=false;
+ const obj={root,avatar,away,screen,warning,halo,armL,armR,agent,index};
+ applyAgent(obj,agent);
+ return obj;
+}
+function applyAgent(obj,a){
+ const status=(a.status||'offline').toLowerCase();
+ const working=status==='online'&&a.current_task_status==='running'&&!!a.current_task_id;
+ const error=status==='error'||status==='offline';
+ obj.avatar.visible=working;
+ obj.away.visible=false;
+ obj.screen.material=working?mats.screenOn:mats.screenOff;
+ obj.warning.visible=error;
+ obj.halo.visible=working;
+ obj.agent=a;obj.working=working;obj.error=error;
+}
+function roomFor(a){return ['BETTING','HOUSEHUSTLE'].includes(a.agency)?a.agency:'OPERATIONS'}
+function rebuild(){
+ for(const room of Object.values(rooms))while(room.children.length>10){const child=room.children[room.children.length-1];room.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}
+ agentObjects.clear();
+ const groups={BETTING:[],HOUSEHUSTLE:[],OPERATIONS:[]};
+ for(const a of latestAgents)groups[roomFor(a)].push(a);
+ for(const [id,agents] of Object.entries(groups)){
+  agents.forEach((a,i)=>{const obj=makeDesk(a,i,rooms[id]);agentObjects.set(a.id,obj)});
+ }
+ count.textContent=groups[currentCamera]?.length+' registered agents in this room · live bridge feed';
+}
+function chooseCamera(id){
+ currentCamera=id;selectedId=null;
+ document.querySelectorAll('[data-camera]').forEach(b=>b.classList.toggle('active',b.dataset.camera===id));
+ for(const [key,g] of Object.entries(rooms))g.visible=key===id;
+ const blank=id==='BLANK';
+ title.textContent=blank?'CAMERA 04 · RESERVED':(id==='BETTING'?'BETTING AGENCY':id==='HOUSEHUSTLE'?'HOUSEHUSTLE':'OPERATIONS ROOM')+' · ROOM CAMERA';
+ subtitle.textContent=blank?'Reserved camera feed · intentionally blank':'Live 3D room · drag to orbit · scroll or pinch to zoom';
+ count.textContent=blank?'Camera 04 is reserved and intentionally blank':groupsCount(id)+' agents registered in this room';
+ detail.textContent=blank?'This camera is intentionally left blank for a future project.':'Select an agent workstation to inspect its live status and assigned task.';
+ controls.target.set(0,1.1,0);camera.position.set(0,10,18);controls.update();
+}
+function groupsCount(id){return latestAgents.filter(a=>roomFor(a)===id).length}
+document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>chooseCamera(b.dataset.camera)));
+function pickAgent(event){
+ const rect=renderer.domElement.getBoundingClientRect();
+ const pointer=new THREE.Vector2(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
+ const ray=new THREE.Raycaster();ray.setFromCamera(pointer,camera);
+ const hits=ray.intersectObjects([...agentObjects.values()].map(o=>o.root),true);
+ if(!hits.length)return;
+ let node=hits[0].object;while(node&&!node.userData.agentId)node=node.parent;
+ const id=node?.userData.agentId||[...agentObjects.entries()].find(([id,o])=>o.root===hits[0].object.parent)?.[0];
+ const match=[...agentObjects.entries()].find(([key,o])=>hits[0].object===o.root||o.root.getObjectById(hits[0].object.id));
+ if(match){selectedId=match[0];const a=match[1].agent;const status=match[1].working?'Working':match[1].error?'Error':'Standing by';detail.innerHTML='<strong>'+escapeHtml(a.role||a.id)+'</strong> · '+escapeHtml(a.agency)+'<br>Status: '+status+' · Last heartbeat: '+escapeHtml(a.last_heartbeat?new Date(a.last_heartbeat).toLocaleString():'Not recorded')+'<br>Task: '+escapeHtml(a.current_task_title||'No active task')+(a.last_error?'<br>Error: '+escapeHtml(a.last_error):'');}
+}
+function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+renderer.domElement.addEventListener('pointerup',pickAgent);
+async function updateAgents(){
+ try{
+  const r=await fetch('/api/public/agent-status',{cache:'no-store'});
+  if(!r.ok)throw new Error('Bridge status '+r.status);
+  const data=await r.json();latestAgents=data.agents||[];
+  rebuild();
+  if(selectedId&&agentObjects.has(selectedId)){const obj=agentObjects.get(selectedId);applyAgent(obj,obj.agent)}
+ }catch(e){count.textContent='Bridge feed unavailable · '+e.message}
+}
+function resize(){
+ const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
+ renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();hasSize=true;
+}
+window.addEventListener('resize',resize);
+window.addEventListener('operations-camera-visible',()=>{resize();renderer.render(scene,camera)});
+const observer=new ResizeObserver(resize);observer.observe(canvas);
+chooseCamera('BETTING');resize();updateAgents();setInterval(updateAgents,5000);
+renderer.setAnimationLoop(()=>{controls.update();for(const obj of agentObjects.values()){if(obj.working){const t=performance.now()*.008;obj.armL.rotation.z=-.75+Math.sin(t)*.13;obj.armR.rotation.z=.75-Math.cos(t)*.13;obj.avatar.position.y=Math.sin(t*1.4)*.015}else if(obj.error){obj.warning.rotation.y+=.008}}if(hasSize)renderer.render(scene,camera)});
+</script>
+
 </body>
 </html>
