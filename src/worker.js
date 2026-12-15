@@ -73,9 +73,9 @@ async function collectBugAuditContext(agentId) {
 }
 
 async function runAgent(agentId, token, config = {}) {
-  const bridgeUrl = (config.bridgeUrl || process.env.BRIDGE_URL || 'http://127.0.0.1:8080').replace(/\\/$/, '');
+  const bridgeUrl = (config.bridgeUrl || process.env.BRIDGE_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
   const apiKey = config.apiKey || process.env.AGENT_API_KEY || process.env.OPENAI_API_KEY || '';
-  const apiBaseUrl = (config.apiBaseUrl || process.env.AGENT_API_BASE_URL || 'https://api.openai.com/v1').replace(/\\/$/, '');
+  const apiBaseUrl = (config.apiBaseUrl || process.env.AGENT_API_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
   const model = config.model || process.env.AGENT_MODEL || process.env.COMMANDER_MODEL || '';
   if (!agentId || !token || !bridgeUrl || !apiBaseUrl || !model) {
     throw new Error('Agent runtime missing required configuration');
