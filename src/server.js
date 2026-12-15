@@ -180,6 +180,13 @@ const OPS_ROOM_FOLLOWUP_JOBS = [
   ["OPS_BUG_HUNTER_FRONTEND","Operations Room camera post-fix regression audit","Re-audit the updated 3D Camera Room after the default-camera and working-count changes. Verify rendering logic and accurate working/standby/error states from source."],
   ["OPS_BUG_HUNTER_INTEGRATION","Operations Room agent swarm integration retest","Verify the latest deployment starts all registered agent loops, requeues interrupted work, and feeds current task heartbeats into the public camera status endpoint."],
   ["OPS_BUG_HUNTER_SECURITY","Operations Room recovery security retest","Review the latest task-recovery and status changes for auth boundaries, task ownership, and accidental exposure of secrets or admin-only task data."]
+  ["NOVA","Operations Room recovery second-pass triage","Reconcile the latest Operations agent statuses and shared findings. Identify any remaining idle or stale Operations identity and specify the exact blocker preventing it from appearing as working."],
+  ["AGENT_ENGINEER","Operations worker restart and heartbeat retest","Retest supervisor worker startup, task requeue after restart, heartbeat freshness, and completion cleanup for the Operations agents. Report verified live evidence."],
+  ["BACKEND","Operations public status payload retest","Verify the backend status payload accurately reflects the current task id, running status, heartbeat age, and error state for each Operations identity."],
+  ["BRIDGE_ENGINEER","Operations task queue second-pass validation","Retest queue claiming and exclusive ownership after the latest restart. Check that every registered Operations identity can reclaim its own interrupted task and publish events."],
+  ["FRONTEND","Operations camera live-count second-pass test","Verify the Operations camera is selected by default and its live count matches working, standby, and inactive/error agent states. Report any UI/data mismatch."],
+  ["OPS_BUG_HUNTER_REGRESSION","Operations Room full recovery regression retest","Run a final source/runtime regression audit of all Operations agents, Cloudflare inference, task recovery, heartbeat updates, and 3D camera working counts. Report only evidence-backed results."],
+
 ];
 
 const OPS_ROOM_WORK_JOBS = [
