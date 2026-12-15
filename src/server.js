@@ -313,6 +313,7 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
       SELECT a.id, a.agency, a.role, CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
+        WHEN a.status = 'review' THEN 'review'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'review_pending' THEN 'review'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         ELSE 'standby'
