@@ -11,6 +11,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = Number(process.env.PORT || 8080);
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
+const OPS_BRIDGE_TOKEN = process.env.OPS_BRIDGE_TOKEN || '';
 const ROLES = [
   ["OPS_COMMANDER","OPERATIONS","Central Commander","Coordinates all agencies and resolves conflicts."],
   ["NOVA","OPERATIONS","NOVA desk","Research and Betting Agency operations."],
@@ -96,6 +97,10 @@ function requireAdmin(req, res, next) {
   if (!safeEqual(bearer(req), ADMIN_TOKEN)) return res.status(401).json({ error: 'Unauthorized' });
   next();
 }
+function requireBridge(req, res, next) {
+  if (!safeEqual(bearer(req), OPS_BRIDGE_TOKEN)) return res.status(401).json({ error: 'Unauthorized integration' });
+  next();
+}
 function requireAgent(req, res, next) {
   const id = String(req.params.agentId || req.body.agentId || '');
   const expected = AGENT_TOKENS[id];
@@ -153,6 +158,9 @@ async function dbReady() {
   `);
   await pool.query("ALTER TABLE agents ADD COLUMN IF NOT EXISTS agency TEXT NOT NULL DEFAULT 'OPERATIONS'");
   await pool.query('ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_error TEXT');
+  await pool.query('ALTER TABLE tasks ADD COLUMN IF NOT EXISTS source_app TEXT');
+  await pool.query('ALTER TABLE tasks ADD COLUMN IF NOT EXISTS source_run_id TEXT');
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS tasks_source_run_agent_unique ON tasks(source_run_id, assigned_to) WHERE source_run_id IS NOT NULL');
   for (const [id, agency, role, description] of ROLES) {
     await pool.query(
       'INSERT INTO agents(id, agency, role, description) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET agency=EXCLUDED.agency, role=EXCLUDED.role, description=EXCLUDED.description',
@@ -513,6 +521,65 @@ app.get('/api/knowledge', requireAdmin, asyncRoute(async (_req, res) => {
     `)
   ]);
   res.json({ total: count.rows[0].total, entries: entries.rows });
+}));
+
+// Authenticated telemetry bridge for real on-demand checks executed by the Betting Agency Cloudflare Worker.
+// These are deterministic validation agents, not background AI workers; each run is persisted in the shared Operations database.
+app.post('/api/integrations/betting/runs/start', requireBridge, asyncRoute(async (req, res) => {
+  const runId = String(req.body.runId || '');
+  const incoming = Array.isArray(req.body.agents) ? req.body.agents.slice(0, 30) : [];
+  if (!/^[0-9a-f-]{36}$/i.test(runId) || !incoming.length) return res.status(400).json({ error: 'A valid runId and agent list are required' });
+  const client = await pool.connect();
+  const created = [];
+  try {
+    await client.query('BEGIN');
+    for (const item of incoming) {
+      const id = String(item.id || '');
+      const role = String(item.name || id).slice(0, 120);
+      const description = String(item.description || 'Betting Agency on-demand research validation').slice(0, 500);
+      if (!/^BETTING_CHECK_[A-Z0-9_]{2,80}$/.test(id)) continue;
+      await client.query("INSERT INTO agents(id,agency,role,description,status,last_heartbeat) VALUES($1,'BETTING',$2,$3,'standby',NOW()) ON CONFLICT(id) DO UPDATE SET agency='BETTING',role=EXCLUDED.role,description=EXCLUDED.description", [id, role, description]);
+      let task = await client.query('SELECT id,status FROM tasks WHERE source_run_id=$1 AND assigned_to=$2 LIMIT 1', [runId, id]);
+      if (!task.rows.length) {
+        task = await client.query("INSERT INTO tasks(title,description,assigned_to,status,progress,source_app,source_run_id) VALUES($1,$2,$3,'running',1,'BETTING_AGENCY',$4) ON CONFLICT (source_run_id,assigned_to) WHERE source_run_id IS NOT NULL DO NOTHING RETURNING id,status", ['Betting Agency check: ' + role, description, id, runId]);
+        if (!task.rows.length) task = await client.query('SELECT id,status FROM tasks WHERE source_run_id=$1 AND assigned_to=$2 LIMIT 1', [runId, id]);
+      }
+      const taskId = task.rows[0].id;
+      if (task.rows[0].status === 'running') {
+        await client.query("UPDATE agents SET status='working',current_task_id=$2,last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1", [id, taskId]);
+        await client.query("INSERT INTO events(type,message,agent_id,task_id,data) VALUES('agent.working',$1,$2,$3,$4)", [id + ' started an on-demand Betting Agency validation check', id, taskId, { sourceApp: 'BETTING_AGENCY', runId }]);
+      }
+      created.push({ agentId: id, taskId, status: task.rows[0].status });
+    }
+    await client.query('COMMIT');
+    res.status(202).json({ ok: true, runId, agents: created });
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+}));
+
+app.post('/api/integrations/betting/runs/complete', requireBridge, asyncRoute(async (req, res) => {
+  const runId = String(req.body.runId || '');
+  const results = Array.isArray(req.body.results) ? req.body.results.slice(0, 30) : [];
+  if (!/^[0-9a-f-]{36}$/i.test(runId)) return res.status(400).json({ error: 'A valid runId is required' });
+  const client = await pool.connect();
+  let completed = 0;
+  try {
+    await client.query('BEGIN');
+    for (const item of results) {
+      const id = String(item.id || '');
+      if (!/^BETTING_CHECK_[A-Z0-9_]{2,80}$/.test(id)) continue;
+      const payload = { status: String(item.status || 'unknown').slice(0, 60), summary: String(item.summary || '').slice(0, 3000), missing: Array.isArray(item.missing) ? item.missing.slice(0, 30) : [], evidence: Array.isArray(item.evidence) ? item.evidence.slice(0, 30) : [] };
+      const updated = await client.query("UPDATE tasks SET status='completed',progress=100,result=$3::jsonb,updated_at=NOW() WHERE source_run_id=$1 AND assigned_to=$2 AND status='running' RETURNING id", [runId, id, JSON.stringify(payload)]);
+      for (const task of updated.rows) {
+        await client.query("UPDATE agents SET status='standby',current_task_id=NULL,last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [id, task.id]);
+        await client.query("INSERT INTO events(type,message,agent_id,task_id,data) VALUES('task.completed',$1,$2,$3,$4)", [id + ' completed its Betting Agency validation check: ' + payload.status, id, task.id, { sourceApp: 'BETTING_AGENCY', runId, result: payload }]);
+        completed++;
+      }
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, runId, completed });
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
 }));
 
 app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
