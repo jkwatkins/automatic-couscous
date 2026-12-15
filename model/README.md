@@ -11,7 +11,7 @@ This folder contains an actual decoder-only Transformer language model implement
 - Autoregressive next-token training and sampling
 - No hosted model API and no third-party model weights
 
-Default configuration: 4 transformer blocks, 4 attention heads, width 256, 256-byte context (about 4.7M parameters).
+Default configuration: 4 transformer blocks, 4 attention heads, width 256, 256-byte context (about 3.28M parameters).
 
 ## Train
 
