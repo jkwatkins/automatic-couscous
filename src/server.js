@@ -48,7 +48,12 @@ const ROLES = [
   ["HOUSEHUSTLE_LICENSING_AGENT","HOUSEHUSTLE","Licensing Agent","Licensing and legal-pathway research."],
   ["HOUSEHUSTLE_CLASSIFICATION_AGENT","HOUSEHUSTLE","Classification Agent","Service categories and requirements."],
   ["HOUSEHUSTLE_BLUEPRINT_SCRIBE","HOUSEHUSTLE","Blueprint Scribe","Maintain approved master blueprint."],
-  ["HOUSEHUSTLE_DECISION_CHANGE_TRACKER","HOUSEHUSTLE","Decision & Change Tracker","Record approvals, rejections, changes, conflicts."]
+  ["HOUSEHUSTLE_DECISION_CHANGE_TRACKER","HOUSEHUSTLE","Decision & Change Tracker","Record approvals, rejections, changes, conflicts."],
+  ["OPS_BUG_HUNTER_FRONTEND","OPERATIONS","Frontend Bug Hunter","Audit interfaces, mobile layouts, navigation, controls, and accessibility; report reproducible defects."],
+  ["OPS_BUG_HUNTER_BACKEND","OPERATIONS","Backend Bug Hunter","Audit APIs, server logic, validation, persistence, errors, and data integrity."],
+  ["OPS_BUG_HUNTER_INTEGRATION","OPERATIONS","Integration Bug Hunter","Audit external feeds, API contracts, bridge communication, configuration, and cross-service failures."],
+  ["OPS_BUG_HUNTER_SECURITY","OPERATIONS","Security Bug Hunter","Audit authentication, authorization, secret handling, input safety, privacy, and security regressions."],
+  ["OPS_BUG_HUNTER_REGRESSION","OPERATIONS","Regression Bug Hunter","Audit tests, workflows, releases, and user-critical flows for regressions and missing coverage."]
 ];
 
 // Register any additional Railway agent-token identities automatically; no fixed agent-count limit.
@@ -135,6 +140,25 @@ async function event(type, message, agentId = null, taskId = null, data = null) 
     [type, message, agentId, taskId, data]
   );
 }
+const BUG_AUDIT_JOBS = [
+  ["OPS_BUG_HUNTER_FRONTEND","Frontend bug sweep","Audit the Betting Agency and Operations Room frontends: navigation, responsive/mobile layout, forms, controls, accessibility, loading and error states."],
+  ["OPS_BUG_HUNTER_BACKEND","Backend bug sweep","Audit both projects' backend/API code: routes, validation, persistence, error handling, concurrency, and data integrity."],
+  ["OPS_BUG_HUNTER_INTEGRATION","Integration bug sweep","Audit sports-data feeds, Cloudflare API, Operations Room bridge, API contracts, configuration, timeouts, and missing/stale data."],
+  ["OPS_BUG_HUNTER_SECURITY","Security bug sweep","Audit auth/authz, secret exposure, unsafe input handling, data leakage, insecure defaults, and workflow supply-chain risks. Never print secret values."],
+  ["OPS_BUG_HUNTER_REGRESSION","Regression bug sweep","Audit tests, workflows, user-critical flows, and recent changes for regressions and missing test coverage."]
+];
+
+async function enqueueBugAuditTasks() {
+  for (const [agentId, title, scope] of BUG_AUDIT_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND created_at > NOW() - INTERVAL '6 hours' LIMIT 1", [agentId]);
+    if (exists.rows.length) continue;
+    const description = scope + "\n\nAudit these public repositories: https://github.com/jkwatkins/betting-agency (main) and https://github.com/jkwatkins/automatic-couscous (master). Inspect attached source excerpts. Do not modify code. Publish findings to the shared coordination feed using kind=finding. Include severity, repository, file and line, evidence/reproduction, expected vs actual behavior, confidence, and recommended fix owner. Mark uncertain issues as suspected, not confirmed. If no defect is found, report reviewed files and checks that could not be run.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Scheduled bug audit: ' + title, 'OPS_COMMANDER', rows[0].id);
+  }
+}
+
 function asyncRoute(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -340,6 +364,8 @@ app.use((err, _req, res, _next) => {
     await dbReady();
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Operations Room bridge listening on ${PORT}`);
+      enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
+      setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       if (process.env.ENABLE_AGENT_WORKERS === 'true') {
         const { spawn } = require('child_process');
         const supervisor = spawn(process.execPath, [path.join(__dirname, 'supervisor.js')], {
