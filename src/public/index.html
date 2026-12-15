@@ -286,7 +286,7 @@ function rebuild(){
  const nextIds=latestAgents.map(a=>a.id).sort().join('|');
  if(nextIds===knownAgentIds){for(const a of latestAgents){const obj=agentObjects.get(a.id);if(obj)applyAgent(obj,a)}}
  else{
-  for(const layer of Object.values(agentLayers)){while(layer.children.length){const child=layer.children.pop();layer.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}}
+  for(const layer of Object.values(agentLayers)){while(layer.children.length){const child=layer.children[layer.children.length-1];layer.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}}
   agentObjects.clear();
   for(const [id,agents] of Object.entries(groups)){
    const cols=Math.min(6,Math.max(3,Math.ceil(Math.sqrt(agents.length*1.2))));
