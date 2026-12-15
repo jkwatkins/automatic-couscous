@@ -187,6 +187,11 @@ const OPS_ROOM_FOLLOWUP_JOBS = [
   ["FRONTEND","Operations camera live-count second-pass test","Verify the Operations camera is selected by default and its live count matches working, standby, and inactive/error agent states. Report any UI/data mismatch."],
   ["OPS_BUG_HUNTER_REGRESSION","Operations Room full recovery regression retest","Run a final source/runtime regression audit of all Operations agents, Cloudflare inference, task recovery, heartbeat updates, and 3D camera working counts. Report only evidence-backed results."],
 
+  ["CONNECTOR","Operations bridge identity and heartbeat final retest","Verify the CONNECTOR identity has a fresh heartbeat and a distinct task, and retest token-to-agent mapping, task claim ownership, and bridge connectivity after the latest restart."],
+  ["OPS_BUG_HUNTER_FRONTEND","Operations 3D camera final live-status regression","Perform a final regression check of the Operations camera default, live status counts, agent-to-room mapping, and working/standby/error presentation."],
+  ["OPS_BUG_HUNTER_REGRESSION","Operations full-swarm final regression pass","Verify every Operations identity is either actively working or has a completed task, and that task restart recovery does not strand work or create duplicate ownership."],
+  ["SECURITY","Operations live-status access-control final retest","Verify public camera status reveals only safe agent presence and task titles, while admin-only task details, findings, and secrets remain protected."],
+
 ];
 
 const OPS_ROOM_WORK_JOBS = [
