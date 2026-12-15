@@ -170,6 +170,38 @@ app.get('/api/events', requireAdmin, asyncRoute(async (_req, res) => {
   res.json({ events: rows.reverse() });
 }));
 
+// Shared coordination feed: authenticated agents can see active work and team messages.
+app.get('/api/agents/:agentId/coordination', requireAgent, asyncRoute(async (req, res) => {
+  const taskId = req.query.taskId ? String(req.query.taskId) : null;
+  const [events, tasks] = await Promise.all([
+    pool.query(`
+      SELECT id, type, agent_id, task_id, message, data, created_at
+      FROM events
+      WHERE created_at > NOW() - INTERVAL '24 hours'
+        AND (type LIKE 'coordination.%' OR type IN ('task.created','task.claimed','task.completed','task.failed')
+          OR ($1::uuid IS NOT NULL AND task_id=$1::uuid))
+      ORDER BY id DESC LIMIT 100
+    `, [taskId]),
+    pool.query("SELECT id, title, description, assigned_to, status, progress, updated_at FROM tasks WHERE status IN ('queued','running') ORDER BY updated_at DESC LIMIT 50")
+  ]);
+  res.json({ agentId: req.agentId, activeTasks: tasks.rows, events: events.rows.reverse() });
+}));
+
+// Shared messages do not transfer task ownership.
+app.post('/api/agents/:agentId/coordination', requireAgent, asyncRoute(async (req, res) => {
+  const allowed = new Set(['finding','status','help','handoff','overlap']);
+  const kind = String(req.body.kind || '').toLowerCase();
+  const message = String(req.body.message || '').trim().slice(0, 3000);
+  const taskId = req.body.taskId || null;
+  if (!allowed.has(kind) || !message) return res.status(400).json({ error: 'kind and message are required' });
+  if (taskId) {
+    const found = await pool.query('SELECT id FROM tasks WHERE id=$1', [taskId]);
+    if (!found.rows.length) return res.status(404).json({ error: 'Task not found' });
+  }
+  await event('coordination.' + kind, message, req.agentId, taskId, { kind });
+  res.status(201).json({ ok: true });
+}));
+
 app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
   const title = String(req.body.title || '').trim();
   if (!title) return res.status(400).json({ error: 'title is required' });
@@ -266,13 +298,16 @@ app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
   if (!commanderModel) return res.status(503).json({ error: 'COMMANDER_MODEL or AGENT_MODEL is not configured on the server' });
   const task = String(req.body.task || '').trim();
   if (!task) return res.status(400).json({ error: 'task is required' });
+  const swarm = req.body.mode === 'swarm' || req.body.swarm === true;
+  const active = await pool.query("SELECT title, description, assigned_to, status FROM tasks WHERE status IN ('queued','running') ORDER BY updated_at DESC LIMIT 50");
+  const activeWork = active.rows.map(item => ({ title: item.title, description: item.description, owner: item.assigned_to, status: item.status }));
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: commanderModel,
       input: [
-        { role: 'system', content: `You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Route each task to the best matching registered specialist. Preserve Betting Agency evidence standards: never invent live odds, injuries, stats, source quotes, or activity; distinguish verified facts, analysis, and unknowns; include contrarian and integrity review for betting work. Preserve HOUSEHUSTLE governance: latest approved blueprint governs, proposals are not approvals, and record decisions and changes. Available specialists: ${ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ')}. Return JSON only with a tasks array; each task has title, description, assignedTo.` },
+        { role: 'system', content: `You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Default mode is INDEPENDENT: create exactly ONE task and assign exactly ONE best-fit specialist. Never fan out or assign duplicate fixes unless the user explicitly invokes SWARM. In SWARM mode only, create multiple distinct, non-overlapping work packages with one owner each. Before assigning, inspect existing active work and reuse its owner rather than creating a duplicate task for the same issue. Task ownership is exclusive. Agents communicate findings, blockers, overlap, and help requests through the shared coordination feed. If another agent owns an issue, do not start a competing fix; report it to the owner. The owner may request help while retaining ownership. Preserve Betting Agency evidence standards and HOUSEHUSTLE governance. Existing active work: ${JSON.stringify(activeWork)}. Requested mode: ${swarm ? 'SWARM (multiple coordinated agents permitted)' : 'INDEPENDENT (exactly one specialist)'}. Available specialists: ${ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ')}. Return JSON only with a tasks array; each task has title, description, assignedTo. Do not include duplicate or overlapping tasks.` },
         { role: 'user', content: task }
       ]
     })
@@ -284,7 +319,7 @@ app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
   try { plan = JSON.parse(output); } catch { return res.status(502).json({ error: 'Commander returned invalid JSON', output }); }
   if (!Array.isArray(plan.tasks)) return res.status(502).json({ error: 'Commander response did not include tasks' });
   const created = [];
-  for (const item of plan.tasks.slice(0, 20)) {
+  for (const item of plan.tasks.slice(0, swarm ? 20 : 1)) {
     if (!ROLES.some(([id]) => id === item.assignedTo && id !== 'COMMANDER')) continue;
     const result = await pool.query('INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING *',
       [String(item.title || 'Untitled task').slice(0,200), String(item.description || '').slice(0,5000), item.assignedTo]);
