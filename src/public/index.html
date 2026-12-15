@@ -49,6 +49,10 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 .room-monitor{position:absolute;left:43%;bottom:58px;width:35px;height:28px;background:#252039;border:3px solid #75638e;border-radius:4px;transform:skewY(-7deg);box-shadow:0 5px 0 #40334f}
 .room-screen{position:absolute;inset:3px;background:#080912;border-radius:1px;transition:background .2s,box-shadow .2s}
 .room-agent.working .room-screen{background:linear-gradient(135deg,#35f0a3,#087c56);box-shadow:0 0 16px #35f0a388}
+.room-agent.review .room-screen{background:linear-gradient(135deg,#f0bd62,#8a5b16);box-shadow:0 0 16px #f0bd6288}
+.room-agent.standby .room-screen{background:#05050a;box-shadow:none}
+.room-agent.standby .room-person{opacity:0;transform:translateY(8px)}
+.room-agent.review .room-state{color:#f0bd62}
 .room-monitor:after{content:"";position:absolute;width:5px;height:9px;left:12px;bottom:-11px;background:#75638e}
 .room-keyboard{position:absolute;left:30%;bottom:49px;width:30px;height:4px;background:#c5a6d8;transform:skewY(-7deg);border-radius:3px}
 .room-chair{position:absolute;left:22%;bottom:29px;width:23px;height:28px;border-radius:8px 8px 4px 4px;background:#47365e;border:2px solid #796095;transform:rotate(-8deg)}
