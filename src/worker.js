@@ -73,10 +73,11 @@ async function collectBugAuditContext(agentId) {
 }
 
 async function runAgent(agentId, token, config = {}) {
-  const bridgeUrl = (config.bridgeUrl || process.env.BRIDGE_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
-  const apiKey = config.apiKey || process.env.OPENAI_API_KEY || '';
+  const bridgeUrl = (config.bridgeUrl || process.env.BRIDGE_URL || 'http://127.0.0.1:8080').replace(/\\/$/, '');
+  const apiKey = config.apiKey || process.env.AGENT_API_KEY || process.env.OPENAI_API_KEY || '';
+  const apiBaseUrl = (config.apiBaseUrl || process.env.AGENT_API_BASE_URL || 'https://api.openai.com/v1').replace(/\\/$/, '');
   const model = config.model || process.env.AGENT_MODEL || process.env.COMMANDER_MODEL || '';
-  if (!agentId || !token || !bridgeUrl || !apiKey || !model) {
+  if (!agentId || !token || !bridgeUrl || !apiBaseUrl || !model) {
     throw new Error('Agent runtime missing required configuration');
   }
 
@@ -99,21 +100,24 @@ async function runAgent(agentId, token, config = {}) {
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' is the sole owner working on: ' + task.title });
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 10 });
     console.log(agentId + ' started task ' + task.id + ': ' + task.title);
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    const response = await fetch(apiBaseUrl + '/chat/completions', {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         model,
-        input: [
-          { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind=\"finding\" and a structured report. They must not modify code.' },
-          { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {\"kind\":\"finding\",\"message\":\"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner\"}. If no bug is verified, report what was reviewed and what could not be tested.' }
+        messages: [
+          { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind="finding" and a structured report. They must not modify code.' },
+          { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {"kind":"finding","message":"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner"}. If no bug is verified, report what was reviewed and what could not be tested.' }
         ]
       })
     });
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error?.message || ('OpenAI HTTP ' + response.status));
-    const result = (payload.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n').trim();
-    if (!result) throw new Error('OpenAI returned an empty result');
+    if (!response.ok) throw new Error(payload.error?.message || ('AI provider HTTP ' + response.status));
+    const messageContent = payload.choices?.[0]?.message?.content;
+    const result = (typeof messageContent === 'string' ? messageContent : Array.isArray(messageContent) ? messageContent.map(part => part.text || '').join('\n') : '').trim();
+    if (!result) throw new Error('AI provider returned an empty result');
     const actionLine = result.match(/COORDINATION_ACTION:\s*(\{[^\n]+\})/);
     if (actionLine) {
       try {
