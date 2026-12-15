@@ -1,6 +1,7 @@
 'use strict';
 
-const AI_MAX_CONCURRENCY = 2;
+// Cloudflare Workers AI is currently returning HTTP 429 under the multi-agent burst; serialize inference to protect the free allocation.
+const AI_MAX_CONCURRENCY = 1;
 let aiActiveRequests = 0;
 const aiRequestQueue = [];
 async function acquireAiSlot() {
@@ -218,9 +219,12 @@ async function runAgent(agentId, token, config = {}) {
       }
       if (providerResponse.ok) break;
       const detail = payload.error?.message || (Array.isArray(payload.errors) ? payload.errors.map(item => item.message || item.code).join('; ') : '') || payload.message || 'Unknown provider error';
-      const retryable = providerResponse.status === 408 || providerResponse.status === 429 || providerResponse.status >= 500;
+      const rawCode = payload.error?.code ?? (Array.isArray(payload.errors) ? payload.errors[0]?.code : null) ?? payload.code ?? null;
+      const providerCode = rawCode === null ? '' : String(rawCode);
+      const dailyAllocationExhausted = providerResponse.status === 429 && providerCode === '3036';
+      const retryable = !dailyAllocationExhausted && (providerResponse.status === 408 || providerResponse.status === 429 || providerResponse.status >= 500);
       if (!retryable || attempt === 4) {
-        const code = Array.isArray(payload.errors) && payload.errors[0]?.code ? ' (code ' + payload.errors[0].code + ')' : '';
+        const code = providerCode ? ' (code ' + providerCode + ')' : '';
         throw new Error('AI provider HTTP ' + providerResponse.status + code + ': ' + String(detail).slice(0, 700));
       }
       const retryAfter = Number(providerResponse.headers.get('retry-after') || 0) * 1000;
@@ -229,7 +233,7 @@ async function runAgent(agentId, token, config = {}) {
       const delay = Math.max(retryAfter, baseDelay) + jitter;
       await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: task.id }).catch(() => {});
       await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 10 }).catch(() => {});
-      console.warn(agentId + ' Cloudflare capacity busy (HTTP ' + providerResponse.status + '); retrying in ' + delay + 'ms, attempt ' + (attempt + 2) + '/5.');
+      console.warn(agentId + ' Cloudflare inference unavailable (HTTP ' + providerResponse.status + (providerCode ? ', code ' + providerCode : '') + '): ' + String(detail).slice(0, 180) + '; retrying in ' + delay + 'ms, attempt ' + (attempt + 2) + '/5.');
       await new Promise(resolve => setTimeout(resolve, delay));
     }
     if (!providerResponse || !providerResponse.ok) throw new Error('AI provider request did not succeed after retries');
