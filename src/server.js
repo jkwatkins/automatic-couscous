@@ -347,6 +347,28 @@ async function enqueueBettingHeartbeatSwarmTasks() {
 }
 
 
+// Focused debugger assignments for the newly deployed cross-site agent bridge.
+const BETTING_BRIDGE_AUDIT_JOBS = [
+  ["OPS_BUG_HUNTER_FRONTEND", "Betting bridge frontend regression audit", "Audit the Betting Agency on-demand validator results panel and Operations Room status display. Verify the UI reports bridge success versus local-only checks accurately, does not imply autonomous AI work, and remains usable on mobile."],
+  ["OPS_BUG_HUNTER_BACKEND", "Betting bridge database and lifecycle audit", "Audit the Operations Room integration endpoints and PostgreSQL migrations for task start/completion, result persistence, event history, idempotency, transaction safety, and truthful agent status transitions."],
+  ["OPS_BUG_HUNTER_INTEGRATION", "Betting bridge cross-service integration audit", "Trace the Betting Agency Cloudflare Worker POST /api/agents/run flow into the Operations Room bridge. Verify request/response shapes, IDs, run correlation, auth configuration, timeout/failure handling, and deployed source versions."],
+  ["OPS_BUG_HUNTER_SECURITY", "Betting bridge authentication and data security audit", "Review the shared bridge token boundary, bearer validation, input bounds, JSON result storage, public status exposure, and secret-handling. Never print or request secret values; report concrete vulnerabilities only."],
+  ["OPS_BUG_HUNTER_REGRESSION", "Betting bridge deployment and regression audit", "Review both repositories' latest commits and deployment workflows. Verify Cloudflare tests/deployment and Railway bridge deployment, identify missing integration tests, and propose a minimal end-to-end regression test." ]
+];
+async function enqueueBettingBridgeAuditTasks() {
+  let created = 0;
+  for (const [agentId, title, scope] of BETTING_BRIDGE_AUDIT_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const recent = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1", [agentId, title]);
+    if (recent.rows.length) continue;
+    const description = scope + "\\n\\nInspect https://github.com/jkwatkins/automatic-couscous (master) and https://github.com/jkwatkins/betting-agency (main). This is a focused independent audit of the shared Betting bridge integration. Do not edit code. Publish only reproducible, source-backed findings to the shared coordination feed; separate deployed/runtime evidence from source inspection. If no defect is found, report what was checked and what could not be tested.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Queued focused Betting bridge debugger audit: ' + title, 'OPS_COMMANDER', rows[0].id);
+    created++;
+  }
+  if (created) console.log('Betting bridge debugger swarm queued ' + created + ' focused audit task(s).');
+}
+
 function asyncRoute(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -743,6 +765,7 @@ app.use((err, _req, res, _next) => {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
+      enqueueBettingBridgeAuditTasks().catch(err => console.error('Initial Betting bridge debugger scheduling failed:', err.message));
       enqueueOperationsRoomTasks().catch(err => console.error('Initial Operations Room scheduling failed:', err.message));
       enqueueOperationsRoomFollowups().catch(err => console.error('Initial Operations Room follow-up scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
