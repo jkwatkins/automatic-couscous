@@ -157,11 +157,29 @@ async function event(type, message, agentId = null, taskId = null, data = null) 
   );
 }
 const BUG_AUDIT_JOBS = [
-  ["OPS_BUG_HUNTER_FRONTEND","Frontend bug sweep","Audit the Betting Agency and Operations Room frontends: navigation, responsive/mobile layout, forms, controls, accessibility, loading and error states."],
-  ["OPS_BUG_HUNTER_BACKEND","Backend bug sweep","Audit both projects' backend/API code: routes, validation, persistence, error handling, concurrency, and data integrity."],
-  ["OPS_BUG_HUNTER_INTEGRATION","Integration bug sweep","Audit sports-data feeds, Cloudflare API, Operations Room bridge, API contracts, configuration, timeouts, and missing/stale data."],
-  ["OPS_BUG_HUNTER_SECURITY","Security bug sweep","Audit auth/authz, secret exposure, unsafe input handling, data leakage, insecure defaults, and workflow supply-chain risks. Never print secret values."],
-  ["OPS_BUG_HUNTER_REGRESSION","Regression bug sweep","Audit tests, workflows, user-critical flows, and recent changes for regressions and missing test coverage."]
+  ["OPS_BUG_HUNTER_FRONTEND","Operations Room 3D camera frontend audit","Audit the Operations Room 3D Camera view only: camera switching, room grouping, canvas rendering, live refresh, mobile layout, and accurate working/standby/error display."],
+  ["OPS_BUG_HUNTER_BACKEND","Operations Room heartbeat and task API audit","Audit the Operations Room bridge API only: agent heartbeats, current_task_id, task claim/progress/complete/fail routes, status SQL, and stale/error handling."],
+  ["OPS_BUG_HUNTER_INTEGRATION","Operations Room Cloudflare integration audit","Audit the Operations Room supervisor, worker loops, Cloudflare Workers AI endpoint/model configuration, token handling, rate limits, and provider failures."],
+  ["OPS_BUG_HUNTER_SECURITY","Operations Room security audit","Audit Operations Room authentication, public status data exposure, agent token isolation, admin routes, and secret handling. Never print secret values."],
+  ["OPS_BUG_HUNTER_REGRESSION","Operations Room deployment and regression audit","Audit the Operations Room deployment, startup scheduler, worker startup, task queue, camera status flow, and tests for regressions."]
+];
+
+const OPS_ROOM_WORK_JOBS = [
+  ["OPS_COMMANDER","Coordinate Operations Room recovery","Coordinate all Operations specialists on the 3D Camera Room showing no active workers. Read shared findings, identify the verified root cause, prevent duplicate work, and publish a concise owner-by-owner recovery plan. Do not claim a fix without live evidence."],
+  ["NOVA","Operations Room live-status triage","Trace the end-to-end status path from agent token registration to heartbeat, running task, public status endpoint, and 3D Camera Room. Report exactly where a worker can appear online but not working."],
+  ["FORGE","Operations Room code-path review","Inspect supplied Operations Room source excerpts and map the concrete code changes needed to make all Operations bots receive distinct work and show truthful live activity. Do not edit files; report file/line evidence."],
+  ["EDGE","Cloudflare model and inference verification","Verify the configured Workers AI model identifier against current Cloudflare documentation, confirm the OpenAI-compatible chat-completions contract, and explain any rate/quota constraints. Use runtime error evidence."],
+  ["SENTINEL","Operations Room status integrity review","Verify that working/standby/error labels are truthful, heartbeat freshness is respected, and no registered bot is falsely shown as working without a running task. Identify any misleading states."],
+  ["ARCHITECT","3D Camera Room architecture audit","Trace the mapping from agent agency to camera room, live agent payload to 3D workstation state, and camera refresh lifecycle. Recommend the smallest reliable architecture correction."],
+  ["FRONTEND","3D Camera Room frontend audit","Inspect the camera-room rendering and refresh source. Identify concrete reasons the Operations room can show agents standing by or no activity, and propose a minimal UI fix with source evidence."],
+  ["BACKEND","Bridge heartbeat and task-state audit","Inspect server routes and SQL for agent heartbeat, task claim, progress, completion, failure, and public status. Report why Operations bots may not transition to working."],
+  ["CONNECTOR","Bridge-to-worker connectivity audit","Trace each Operations agent token identity, bridge URL, auth headers, claim endpoint, and heartbeat calls. Identify any missing or mismatched connection."],
+  ["AGENT_ENGINEER","Operations worker execution audit","Inspect supervisor startup and each worker loop. Verify all Operations identities start, claim only their own tasks, call Cloudflare, publish progress, and clear task state after completion/failure."],
+  ["SECURITY","Operations status endpoint security review","Review public heartbeat endpoint and authenticated task/coordination routes. Confirm the camera can read status without leaking admin-only task details or provider credentials."],
+  ["QA_BREAKER","Operations Room end-to-end reproduction","Define and run what can be verified from source/runtime: worker online, task queued, task claimed, heartbeat marked working, 3D camera updated, task completed, and return to standby. Report each untestable step."],
+  ["DEPLOYMENT","Operations Room release verification","Check the latest Railway deployment, runtime startup, model variables by name only, replica health, and post-deploy logs. Report whether the deployed version is actually running the repaired model."],
+  ["BRIDGE_ENGINEER","Operations task queue and heartbeat repair review","Inspect queue claiming, exclusive ownership, heartbeat timing, task status transitions, and event creation. Identify queue starvation or stale current_task_id conditions."],
+  ["COMMANDER","Independent Operations recovery review","Independently review the Operations Room recovery work and identify missing dependencies, conflicting assignments, or a simpler way to get every Operations identity visibly active without fabricating activity."]
 ];
 
 const BETTING_WORK_JOBS = [
@@ -228,11 +246,22 @@ async function enqueueKnowledgeHarvestTasks() {
 async function enqueueBugAuditTasks() {
   for (const [agentId, title, scope] of BUG_AUDIT_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
-    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND created_at > NOW() - INTERVAL '6 hours' LIMIT 1", [agentId]);
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR (status='completed' AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
     if (exists.rows.length) continue;
-    const description = scope + "\n\nAudit these public repositories: https://github.com/jkwatkins/betting-agency (main) and https://github.com/jkwatkins/automatic-couscous (master). Inspect attached source excerpts. Do not modify code. Publish findings to the shared coordination feed using kind=finding. Include severity, repository, file and line, evidence/reproduction, expected vs actual behavior, confidence, and recommended fix owner. Mark uncertain issues as suspected, not confirmed. If no defect is found, report reviewed files and checks that could not be run.";
+    const description = scope + "\n\nAudit only the Agency Operations Room repository: https://github.com/jkwatkins/automatic-couscous (master). Inspect the supplied source excerpts. Do not modify code. Publish every verified finding to the shared coordination feed using kind=finding. Include severity, file and line, evidence/reproduction, expected vs actual behavior, confidence, and recommended fix owner. Mark uncertain issues as suspected, not confirmed. If no defect is found, report reviewed files and checks that could not be run.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
-    await event('task.created', 'Scheduled bug audit: ' + title, 'OPS_COMMANDER', rows[0].id);
+    await event('task.created', 'Scheduled Operations Room bug audit: ' + title, 'OPS_COMMANDER', rows[0].id);
+  }
+}
+
+async function enqueueOperationsRoomTasks() {
+  for (const [agentId, title, scope] of OPS_ROOM_WORK_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR (status='completed' AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
+    if (exists.rows.length) continue;
+    const description = scope + "\n\nThis task is specifically about the Agency Operations Room 3D Camera Room and its real agent activity. Inspect the supplied source excerpts and the live runtime evidence. Do not edit code or duplicate another owner's work. Publish findings, blockers, and next actions to the shared coordination feed. Cite exact repository file paths and line numbers where possible. Distinguish source-verified facts from assumptions. Do not claim a test passed unless it was actually run.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Assigned Operations Room recovery work: ' + title, 'OPS_COMMANDER', rows[0].id);
   }
 }
 
@@ -572,9 +601,11 @@ app.use((err, _req, res, _next) => {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
+      enqueueOperationsRoomTasks().catch(err => console.error('Initial Operations Room scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
       enqueueKnowledgeHarvestTasks().catch(err => console.error('Initial knowledge scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
+      setInterval(() => enqueueOperationsRoomTasks().catch(err => console.error('Operations Room scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueKnowledgeHarvestTasks().catch(err => console.error('Knowledge scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       if (process.env.ENABLE_AGENT_WORKERS === 'true') {
