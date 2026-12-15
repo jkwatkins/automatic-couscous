@@ -130,7 +130,7 @@ async function dbReady() {
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(), title TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '', assigned_to TEXT,
       status TEXT NOT NULL DEFAULT 'queued', progress INTEGER NOT NULL DEFAULT 0,
-      result JSONB, error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      result JSONB, error TEXT, reviewed_by TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE TABLE IF NOT EXISTS events (
@@ -158,6 +158,7 @@ async function dbReady() {
   `);
   await pool.query("ALTER TABLE agents ADD COLUMN IF NOT EXISTS agency TEXT NOT NULL DEFAULT 'OPERATIONS'");
   await pool.query('ALTER TABLE agents ADD COLUMN IF NOT EXISTS last_error TEXT');
+  await pool.query('ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reviewed_by TEXT');
   for (const [id, agency, role, description] of ROLES) {
     await pool.query(
       'INSERT INTO agents(id, agency, role, description) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET agency=EXCLUDED.agency, role=EXCLUDED.role, description=EXCLUDED.description',
@@ -312,6 +313,7 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
       SELECT a.id, a.agency, a.role, CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
+        WHEN a.current_task_id IS NOT NULL AND t.status = 'review_pending' THEN 'review'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         ELSE 'standby'
       END AS status, a.last_heartbeat, a.current_task_id, a.last_error,
@@ -331,6 +333,7 @@ app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
       CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
+        WHEN a.current_task_id IS NOT NULL AND t.status = 'review_pending' THEN 'review'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         ELSE 'standby'
       END AS status,
@@ -492,12 +495,20 @@ app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, 
 app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(`
     WITH picked AS (
-      SELECT id FROM tasks
-      WHERE status='queued' AND (assigned_to=$1 OR assigned_to IS NULL)
-      ORDER BY created_at ASC
+      SELECT id, status AS claimed_status FROM tasks
+      WHERE (
+        (status='queued' AND (assigned_to=$1 OR assigned_to IS NULL))
+        OR (status='review_pending' AND $1 LIKE 'OPS_BUG_HUNTER_%')
+      )
+      AND NOT EXISTS (SELECT 1 FROM agents WHERE id=$1 AND current_task_id IS NOT NULL)
+      ORDER BY CASE WHEN status='review_pending' THEN 0 ELSE 1 END, created_at ASC
       FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    UPDATE tasks SET assigned_to=$1,status='running',updated_at=NOW()
+    UPDATE tasks SET
+      assigned_to=CASE WHEN (SELECT claimed_status FROM picked)='review_pending' THEN assigned_to ELSE $1 END,
+      reviewed_by=CASE WHEN (SELECT claimed_status FROM picked)='review_pending' THEN $1 ELSE reviewed_by END,
+      status=CASE WHEN (SELECT claimed_status FROM picked)='review_pending' THEN 'reviewing' ELSE 'running' END,
+      updated_at=NOW()
     WHERE id IN (SELECT id FROM picked) RETURNING *
   `, [req.agentId]);
   if (rows[0]) {
@@ -518,11 +529,32 @@ app.post('/api/agents/:agentId/tasks/:id/progress', requireAgent, asyncRoute(asy
 }));
 
 app.post('/api/agents/:agentId/tasks/:id/complete', requireAgent, asyncRoute(async (req, res) => {
-  const { rows } = await pool.query("UPDATE tasks SET status='completed',progress=100,result=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, req.body.result || null]);
-  if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
-  await pool.query("UPDATE agents SET current_task_id=NULL, status='standby', last_error=NULL, last_heartbeat=NOW(), updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id]);
-  await event('task.completed', `${req.agentId} completed task`, req.agentId, req.params.id);
-  res.json({ task: rows[0] });
+  const { rows } = await pool.query("UPDATE tasks SET status='review_pending',progress=100,result=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 AND status='running' RETURNING *", [req.params.id, req.agentId, req.body.result || null]);
+  if (!rows.length) return res.status(404).json({ error: 'Assigned running task not found' });
+  await pool.query("UPDATE agents SET status='review', last_error=NULL, last_heartbeat=NOW(), updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id]);
+  await event('task.review_requested', `${req.agentId} finished execution and is waiting for bug-hunter review`, req.agentId, req.params.id);
+  res.json({ task: rows[0], reviewRequired: true });
+}));
+
+
+app.post('/api/agents/:agentId/reviews/:id/decision', requireAgent, asyncRoute(async (req, res) => {
+  if (!req.agentId.startsWith('OPS_BUG_HUNTER_')) return res.status(403).json({ error: 'Only designated bug hunters may approve or reject review' });
+  const decision = String(req.body.decision || '').toLowerCase();
+  if (!['pass','fail'].includes(decision)) return res.status(400).json({ error: 'decision must be pass or fail' });
+  const { rows } = await pool.query(
+    "UPDATE tasks SET status=CASE WHEN $3='pass' THEN 'completed' ELSE 'queued' END, progress=CASE WHEN $3='pass' THEN 100 ELSE 0 END, reviewed_by=$2, error=CASE WHEN $3='fail' THEN LEFT(COALESCE($4,'Bug-hunter review found issues'),2000) ELSE NULL END, updated_at=NOW() WHERE id=$1 AND status='reviewing' AND reviewed_by=$2 RETURNING *",
+    [req.params.id, req.agentId, decision, req.body.findings || null]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Review task not assigned to this bug hunter' });
+  if (decision === 'pass') {
+    await pool.query("UPDATE agents SET current_task_id=NULL,status='standby',last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [rows[0].assigned_to, rows[0].id]);
+    await event('task.review_passed', req.agentId + ' approved completed work', rows[0].assigned_to, rows[0].id);
+  } else {
+    await pool.query("UPDATE agents SET current_task_id=NULL,status='standby',last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, rows[0].id]);
+    await pool.query("UPDATE agents SET status='working',last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1", [rows[0].assigned_to]);
+    await event('task.review_failed', req.agentId + ' returned work to its original owner: ' + String(req.body.findings || 'Fix required'), req.agentId, rows[0].id);
+  }
+  res.json({ task: rows[0], decision });
 }));
 
 app.post('/api/agents/:agentId/tasks/:id/fail', requireAgent, asyncRoute(async (req, res) => {
