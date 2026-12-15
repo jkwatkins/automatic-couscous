@@ -287,7 +287,7 @@ async function enqueueKnowledgeHarvestTasks() {
 async function enqueueBugAuditTasks() {
   for (const [agentId, title, scope] of BUG_AUDIT_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
-    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR (status='completed' AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR ((status='completed' OR status='failed') AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
     if (exists.rows.length) continue;
     const description = scope + "\n\nAudit only the Agency Operations Room repository: https://github.com/jkwatkins/automatic-couscous (master). Inspect the supplied source excerpts. Do not modify code. Publish every verified finding to the shared coordination feed using kind=finding. Include severity, file and line, evidence/reproduction, expected vs actual behavior, confidence, and recommended fix owner. Mark uncertain issues as suspected, not confirmed. If no defect is found, report reviewed files and checks that could not be run.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
@@ -298,7 +298,7 @@ async function enqueueBugAuditTasks() {
 async function enqueueOperationsRoomTasks() {
   for (const [agentId, title, scope] of OPS_ROOM_WORK_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
-    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR (status='completed' AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR ((status='completed' OR status='failed') AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
     if (exists.rows.length) continue;
     const description = scope + "\n\nThis task is specifically about the Agency Operations Room 3D Camera Room and its real agent activity. Inspect the supplied source excerpts and the live runtime evidence. Do not edit code or duplicate another owner's work. Publish findings, blockers, and next actions to the shared coordination feed. Cite exact repository file paths and line numbers where possible. Distinguish source-verified facts from assumptions. Do not claim a test passed unless it was actually run.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
