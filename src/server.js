@@ -315,7 +315,7 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
         WHEN a.status = 'error' THEN 'error'
         WHEN a.status = 'review' THEN 'review'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'review_pending' THEN 'review'
-        WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
+        WHEN a.current_task_id IS NOT NULL AND t.status IN ('running','reviewing') THEN 'working'
         ELSE 'standby'
       END AS status, a.last_heartbeat, a.current_task_id, a.last_error,
         t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress
