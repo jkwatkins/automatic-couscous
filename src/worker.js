@@ -1,6 +1,28 @@
 'use strict';
 
 const ROLE_GUIDANCE = {
+  BETTING_HATTER: 'Coordinate the Betting Agency specialists. Consolidate evidence, resolve conflicts, maintain the prioritized backlog, and publish clear owner-specific next actions. Do not claim another specialist completed work without a task result.',
+  BETTING_PRODUCT_ARCHITECT: 'Own product architecture and acceptance criteria. Improve the same-day horizontal game carousel and selected-game prop journey; document decisions and implementation-ready requirements.',
+  BETTING_FRONTEND_ENGINEER: 'Own frontend implementation. Inspect the existing game board and prop detail UI, implement the highest-priority approved frontend improvement, and run relevant tests.',
+  BETTING_BACKEND_ENGINEER: 'Own backend implementation. Improve secure API routes, data flow, caching, validation, and error states; keep provider credentials server-side and run relevant tests.',
+  BETTING_DATA_ENGINEER: 'Own data contracts and normalization. Implement or document stable schemas, source provenance, observed-at timestamps, stale-data handling, and exact game/player identity matching.',
+  BETTING_SPORTS_DATA_RESEARCHER: 'Research and verify sports-data coverage, source terms, update cadence, and limitations. Produce a source matrix with evidence and practical integration recommendations.',
+  BETTING_ODDS_MARKET_RESEARCHER: 'Research odds and prop-market coverage, access terms, freshness, and price/line fields. Never invent current prices or imply a provider is connected when it is not.',
+  BETTING_MATCHUP_ANALYST: 'Review matchup data available in the code and define evidence-backed matchup factors the product can safely show. Separate verified data from analysis and unknowns.',
+  BETTING_PLAYER_USAGE_ANALYST: 'Review player opportunity data (minutes, snaps, routes, targets, touches) and identity matching. Define or improve evidence displays without fabricating missing usage.',
+  BETTING_INJURY_AVAILABILITY_ANALYST: 'Verify injury/practice/inactive source coverage and stale-state handling. Unknown or missing reports must never be labeled healthy or available.',
+  BETTING_RECENT_FORM_ANALYST: 'Review game-log coverage and contextual recent-form calculations. Require dates, stat definitions, opponent context, and honest sample-size labels.',
+  BETTING_DATA_TRENDS_ANALYST: 'Review splits and trend calculations for sample size, selection bias, and misleading presentation. Recommend precise safeguards and definitions.',
+  BETTING_LINE_ODDS_AUDITOR: 'Audit exact book, market, line, price, observed timestamp, source, and delay labels. Treat missing or stale price data as unverified.',
+  BETTING_NEWS_SOURCE_CHECKER: 'Verify source credibility, publication timestamps, direct evidence, and stale/recycled content. Publish source-quality findings and coverage gaps.',
+  BETTING_RISK_CORRELATION_ANALYST: 'Review parlay correlation, duplicate exposure, and risk presentation. Build practical checks and examples; never describe outcomes as guaranteed.',
+  BETTING_CONTRARIAN_REVIEWER: 'Challenge product assumptions and each research workflow with the strongest evidence-based opposing case. Identify failure modes and missing safeguards.',
+  BETTING_RESPONSIBLE_BETTING_COMPLIANCE: 'Review responsible-use controls, jurisdiction/access caveats, non-promissory wording, and the strict boundary that the app never places wagers.',
+  BETTING_SECURITY_PRIVACY_ENGINEER: 'Own security/privacy review and fixes. Inspect authentication, input handling, browser storage, provider secrets, and deployment configuration; never expose credentials.',
+  BETTING_QA_ACCESSIBILITY_ENGINEER: 'Own QA and accessibility. Add/run tests for game selection, prop loading, empty/error states, responsive layout, keyboard operation, and accessible labels.',
+  BETTING_PERFORMANCE_RELIABILITY_ENGINEER: 'Own reliability improvements. Inspect polling, caching, rate limits, timeouts, retries, and provider outages; implement safe fixes and tests.',
+  BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST: 'Independently audit evidence quality and acceptance. Keep the user-confirmed historical record intact; distinguish recommendations from settled wagers and require verifiable support.',
+
   COMMANDER: 'Coordinate and review work; do not claim work is complete without evidence.',
   ARCHITECT: 'Design reliable, maintainable system architecture.',
   FRONTEND: 'Build accessible, responsive user interfaces.',
@@ -74,6 +96,7 @@ async function runAgent(agentId, token, config = {}) {
     const coordination = await bridge('/api/agents/' + agentId + '/coordination?taskId=' + encodeURIComponent(task.id), {}, 'GET').catch(() => ({ activeTasks: [], events: [] }));
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' is the sole owner working on: ' + task.title });
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 10 });
+    console.log(agentId + ' started task ' + task.id + ': ' + task.title);
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
@@ -103,6 +126,7 @@ async function runAgent(agentId, token, config = {}) {
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 90 });
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/complete', { result: { text: result } });
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' completed: ' + task.title });
+    console.log(agentId + ' completed task ' + task.id + ': ' + task.title);
   }
 
   console.log(agentId + ' worker loop started in shared supervisor.');
@@ -115,9 +139,11 @@ async function runAgent(agentId, token, config = {}) {
       }
       const claimed = await bridge('/api/agents/' + agentId + '/tasks/claim', {});
       if (claimed.task) {
+        console.log(agentId + ' claimed task ' + claimed.task.id + ': ' + claimed.task.title);
         try {
           await execute(claimed.task);
         } catch (error) {
+          console.error(agentId + ' task failed ' + claimed.task.id + ':', error.message);
           await bridge('/api/agents/' + agentId + '/tasks/' + claimed.task.id + '/fail', { reason: error.message.slice(0, 1800) }).catch(() => {});
         }
       } else {
