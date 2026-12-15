@@ -316,7 +316,7 @@ function rebuild(){
   }
   knownAgentIds=nextIds;
  }
- count.textContent=groups[currentCamera]?.length+' registered agents in this room · live bridge feed';
+ count.textContent=roomSummary(currentCamera)+' · live bridge feed';
 }
 function chooseCamera(id){
  currentCamera=id;selectedId=null;
@@ -325,11 +325,18 @@ function chooseCamera(id){
  const blank=id==='BLANK';
  title.textContent=blank?'CAMERA 04 · RESERVED':(id==='BETTING'?'BETTING AGENCY':id==='HOUSEHUSTLE'?'HOUSEHUSTLE':'OPERATIONS ROOM')+' · ROOM CAMERA';
  subtitle.textContent=blank?'Reserved camera feed · intentionally blank':'Live 3D room · drag to orbit · scroll or pinch to zoom';
- count.textContent=blank?'Camera 04 is reserved and intentionally blank':groupsCount(id)+' agents registered in this room';
+ count.textContent=blank?'Camera 04 is reserved and intentionally blank':roomSummary(id);
  detail.textContent=blank?'This camera is intentionally left blank for a future project.':'Select an agent workstation to inspect its live status and assigned task.';
  controls.target.set(0,1.1,0);camera.position.set(0,10,18);controls.update();
 }
 function groupsCount(id){return latestAgents.filter(a=>roomFor(a)===id).length}
+function roomSummary(id){
+ const agents=latestAgents.filter(a=>roomFor(a)===id);
+ const working=agents.filter(a=>a.status==='working'&&a.current_task_status==='running'&&!!a.current_task_id).length;
+ const errors=agents.filter(a=>['error','inactive','offline'].includes(a.status)).length;
+ const standby=Math.max(0,agents.length-working-errors);
+ return agents.length+' agents · '+working+' working · '+standby+' standing by · '+errors+' inactive/error';
+}
 document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>chooseCamera(b.dataset.camera)));
 function pickAgent(event){
  const rect=renderer.domElement.getBoundingClientRect();
@@ -359,7 +366,7 @@ function resize(){
 window.addEventListener('resize',resize);
 window.addEventListener('operations-camera-visible',()=>{resize();renderer.render(scene,camera)});
 const observer=new ResizeObserver(resize);observer.observe(canvas);
-chooseCamera('BETTING');resize();updateAgents();setInterval(updateAgents,5000);
+chooseCamera('OPERATIONS');resize();updateAgents();setInterval(updateAgents,5000);
 renderer.setAnimationLoop(()=>{controls.update();for(const obj of agentObjects.values()){if(obj.working){const t=performance.now()*.008;obj.armL.rotation.z=-.75+Math.sin(t)*.13;obj.armR.rotation.z=.75-Math.cos(t)*.13;obj.avatar.position.y=Math.sin(t*1.4)*.015}else if(obj.error){obj.warning.rotation.y+=.008}}if(hasSize)renderer.render(scene,camera)});
 </script>
 
