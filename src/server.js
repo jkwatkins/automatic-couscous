@@ -219,10 +219,14 @@ app.get('/api/health', asyncRoute(async (_req, res) => {
 
 // Read-only public heartbeat board. Exposes status and task titles only; task descriptions/results remain admin-only.
 app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
-  await pool.query("UPDATE agents SET status='error', last_error=COALESCE(last_error,'No heartbeat received for more than 60 seconds') WHERE last_heartbeat IS NULL OR last_heartbeat < NOW() - INTERVAL '60 seconds'");
   const [agents, counts] = await Promise.all([
     pool.query(`
-      SELECT a.id, a.agency, a.role, a.status, a.last_heartbeat, a.current_task_id, a.last_error,
+      SELECT a.id, a.agency, a.role, CASE
+        WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
+        WHEN a.status = 'error' THEN 'error'
+        WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
+        ELSE 'standby'
+      END AS status, a.last_heartbeat, a.current_task_id, a.last_error,
         t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress
       FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id
       ORDER BY a.agency, a.role
@@ -234,8 +238,12 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
 }));
 
 app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
-  await pool.query("UPDATE agents SET status='error', last_error=COALESCE(last_error,'No heartbeat received for more than 60 seconds') WHERE last_heartbeat IS NULL OR last_heartbeat < NOW() - INTERVAL '60 seconds'");
-  const { rows } = await pool.query('SELECT a.id, a.agency, a.role, a.description, a.status, a.last_heartbeat, a.current_task_id, a.last_error, t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id ORDER BY a.agency, a.role');
+  const { rows } = await pool.query('SELECT a.id, a.agency, a.role, a.description, CASE
+        WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
+        WHEN a.status = 'error' THEN 'error'
+        WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
+        ELSE 'standby'
+      END AS status, a.last_heartbeat, a.current_task_id, a.last_error, t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id ORDER BY a.agency, a.role');
   res.json({ agents: rows });
 }));
 
@@ -319,12 +327,12 @@ app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
 
 app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN last_error IS NULL OR last_error LIKE 'No heartbeat received%' THEN 'online' ELSE 'error' END, last_error=CASE WHEN last_error LIKE 'No heartbeat received%' THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
+    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NULL THEN 'standby' ELSE 'working' END, last_error=NULL, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
     [req.agentId, req.body.taskId || null]
   );
   if (!rows.length) return res.status(404).json({ error: 'Agent role not registered' });
   if (rows[0].status === 'online' && rows[0].previous_status !== 'online') {
-    await event('agent.online', `${req.agentId} came online`, req.agentId, req.body.taskId || null);
+    await event('agent.heartbeat', `${req.agentId} heartbeat: ${rows[0].status}`, req.agentId, req.body.taskId || null);
   }
   const { previous_status, ...agent } = rows[0];
   res.json({ agent });
@@ -342,7 +350,8 @@ app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req
     WHERE id IN (SELECT id FROM picked) RETURNING *
   `, [req.agentId]);
   if (rows[0]) {
-    await pool.query("UPDATE agents SET current_task_id=$2, status='online', last_error=NULL, updated_at=NOW() WHERE id=$1", [req.agentId, rows[0].id]);
+    await pool.query("UPDATE agents SET current_task_id=$2, status='working', last_error=NULL, last_heartbeat=NOW(), updated_at=NOW() WHERE id=$1", [req.agentId, rows[0].id]);
+    await event('agent.working', `${req.agentId} started work before execution`, req.agentId, rows[0].id);
     await event('task.claimed', `${req.agentId} claimed task`, req.agentId, rows[0].id);
   }
   res.json({ task: rows[0] || null });
@@ -360,7 +369,7 @@ app.post('/api/agents/:agentId/tasks/:id/progress', requireAgent, asyncRoute(asy
 app.post('/api/agents/:agentId/tasks/:id/complete', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query("UPDATE tasks SET status='completed',progress=100,result=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, req.body.result || null]);
   if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
-  await pool.query("UPDATE agents SET current_task_id=NULL, status='online', last_error=NULL, updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id]);
+  await pool.query("UPDATE agents SET current_task_id=NULL, status='standby', last_error=NULL, last_heartbeat=NOW(), updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id]);
   await event('task.completed', `${req.agentId} completed task`, req.agentId, req.params.id);
   res.json({ task: rows[0] });
 }));
