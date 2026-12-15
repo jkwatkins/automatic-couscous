@@ -481,7 +481,7 @@ app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
 
 app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NOT NULL THEN 'working' WHEN last_error IS NOT NULL AND last_error NOT LIKE 'No heartbeat received for more than 60 seconds%' THEN 'error' ELSE 'standby' END, last_error=CASE WHEN $2::uuid IS NOT NULL OR COALESCE(last_error,'') LIKE 'No heartbeat received for more than 60 seconds%' THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
+    "WITH previous AS (SELECT status FROM agents WHERE id=$1), task_state AS (SELECT status FROM tasks WHERE id=$2::uuid), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NOT NULL AND (SELECT status FROM task_state) IN ('running','review_pending','reviewing') THEN CASE WHEN (SELECT status FROM task_state)='review_pending' THEN 'review' ELSE 'working' END WHEN last_error IS NOT NULL AND last_error NOT LIKE 'No heartbeat received for more than 60 seconds%' THEN 'error' ELSE 'standby' END, last_error=CASE WHEN $2::uuid IS NOT NULL OR COALESCE(last_error,'') LIKE 'No heartbeat received for more than 60 seconds%' THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=CASE WHEN $2::uuid IS NOT NULL AND (SELECT status FROM task_state) IN ('running','review_pending','reviewing') THEN $2::uuid ELSE NULL END, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
     [req.agentId, req.body.taskId || null]
   );
   if (!rows.length) return res.status(404).json({ error: 'Agent role not registered' });
@@ -551,7 +551,7 @@ app.post('/api/agents/:agentId/reviews/:id/decision', requireAgent, asyncRoute(a
     await event('task.review_passed', req.agentId + ' approved completed work', rows[0].assigned_to, rows[0].id);
   } else {
     await pool.query("UPDATE agents SET current_task_id=NULL,status='standby',last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, rows[0].id]);
-    await pool.query("UPDATE agents SET status='working',last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1", [rows[0].assigned_to]);
+    await pool.query("UPDATE agents SET current_task_id=NULL,status='standby',last_error=NULL,last_heartbeat=NOW(),updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [rows[0].assigned_to, rows[0].id]);
     await event('task.review_failed', req.agentId + ' returned work to its original owner: ' + String(req.body.findings || 'Fix required'), req.agentId, rows[0].id);
   }
   res.json({ task: rows[0], decision });
