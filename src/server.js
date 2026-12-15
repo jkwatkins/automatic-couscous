@@ -178,7 +178,7 @@ async function enqueueBettingWorkTasks() {
     if (!AGENT_TOKENS[agentId]) continue;
     const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND created_at > NOW() - INTERVAL '45 minutes' AND status IN ('queued','running','completed') LIMIT 1", [agentId]);
     if (exists.rows.length) continue;
-    const description = scope + "\n\nInspect https://github.com/jkwatkins/betting-agency (main), including source, tests, and docs. Give file paths/line references, evidence, verified facts versus unknowns, priority, and a specific next action. Do not claim tests or code changes unless actually done. Publish actionable findings to the shared coordination feed using kind=finding.";
+    const description = scope + "\n\nWork directly on https://github.com/jkwatkins/betting-agency (main). Inspect relevant source, tests, and docs. Engineering roles should implement a small, safe, in-scope improvement when the source and evidence support it, add or update tests, and report exact files/commit evidence; if write access or execution is unavailable, state that blocker and provide a ready-to-apply patch plan. Research/review roles should produce a concise evidence-backed artifact with source paths, line references, verified facts versus unknowns, and actionable recommendations. Coordinate through the shared feed; do not duplicate another owner or claim tests/changes that did not happen.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
     await event('task.created', 'Scheduled Betting Agency specialist work: ' + title, 'BETTING_HATTER', rows[0].id);
     createdCount++;
@@ -340,7 +340,10 @@ app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req
     UPDATE tasks SET assigned_to=$1,status='running',updated_at=NOW()
     WHERE id IN (SELECT id FROM picked) RETURNING *
   `, [req.agentId]);
-  if (rows[0]) await event('task.claimed', `${req.agentId} claimed task`, req.agentId, rows[0].id);
+  if (rows[0]) {
+    await pool.query('UPDATE agents SET current_task_id=$2, updated_at=NOW() WHERE id=$1', [req.agentId, rows[0].id]);
+    await event('task.claimed', `${req.agentId} claimed task`, req.agentId, rows[0].id);
+  }
   res.json({ task: rows[0] || null });
 }));
 
@@ -356,6 +359,7 @@ app.post('/api/agents/:agentId/tasks/:id/progress', requireAgent, asyncRoute(asy
 app.post('/api/agents/:agentId/tasks/:id/complete', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query("UPDATE tasks SET status='completed',progress=100,result=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, req.body.result || null]);
   if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
+  await pool.query('UPDATE agents SET current_task_id=NULL, updated_at=NOW() WHERE id=$1 AND current_task_id=$2', [req.agentId, req.params.id]);
   await event('task.completed', `${req.agentId} completed task`, req.agentId, req.params.id);
   res.json({ task: rows[0] });
 }));
@@ -364,6 +368,7 @@ app.post('/api/agents/:agentId/tasks/:id/fail', requireAgent, asyncRoute(async (
   const reason = String(req.body.reason || 'Unspecified failure').slice(0, 2000);
   const { rows } = await pool.query("UPDATE tasks SET status='failed',error=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, reason]);
   if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
+  await pool.query('UPDATE agents SET current_task_id=NULL, updated_at=NOW() WHERE id=$1 AND current_task_id=$2', [req.agentId, req.params.id]);
   await event('task.failed', `${req.agentId} failed task`, req.agentId, req.params.id, { reason });
   res.json({ task: rows[0] });
 }));
