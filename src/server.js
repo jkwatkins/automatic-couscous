@@ -123,6 +123,21 @@ async function dbReady() {
       task_id UUID, message TEXT NOT NULL, data JSONB,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS knowledge (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      source_url TEXT,
+      source_title TEXT,
+      tags TEXT[] NOT NULL DEFAULT '{}',
+      confidence TEXT NOT NULL DEFAULT 'medium',
+      created_by TEXT NOT NULL,
+      search_vector TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title,'') || ' ' || coalesce(content,''))) STORED,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS knowledge_search_idx ON knowledge USING GIN(search_vector);
+    CREATE INDEX IF NOT EXISTS knowledge_created_idx ON knowledge(created_at DESC);
     CREATE INDEX IF NOT EXISTS tasks_status_created_idx ON tasks(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS events_created_idx ON events(created_at DESC);
   `);
@@ -316,6 +331,46 @@ app.post('/api/agents/:agentId/coordination', requireAgent, asyncRoute(async (re
     }
   }
   res.status(201).json({ ok: true });
+}));
+
+// Shared knowledge hub: every authenticated specialist can retrieve and contribute verified learnings.
+app.get('/api/agents/:agentId/knowledge', requireAgent, asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 300);
+  const limit = Math.max(1, Math.min(12, Number(req.query.limit) || 8));
+  const { rows } = q
+    ? await pool.query(`
+        SELECT id, title, content, source_url AS "sourceUrl", source_title AS "sourceTitle",
+          tags, confidence, created_by AS "createdBy", created_at AS "createdAt"
+        FROM knowledge
+        WHERE search_vector @@ plainto_tsquery('english', $1)
+           OR title ILIKE '%' || $1 || '%'
+        ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC, updated_at DESC
+        LIMIT $2
+      `, [q, limit])
+    : await pool.query(`
+        SELECT id, title, content, source_url AS "sourceUrl", source_title AS "sourceTitle",
+          tags, confidence, created_by AS "createdBy", created_at AS "createdAt"
+        FROM knowledge ORDER BY updated_at DESC LIMIT $1
+      `, [limit]);
+  res.json({ knowledge: rows, query: q });
+}));
+
+app.post('/api/agents/:agentId/knowledge', requireAgent, asyncRoute(async (req, res) => {
+  const title = String(req.body.title || '').trim().slice(0, 240);
+  const content = String(req.body.content || '').trim().slice(0, 12000);
+  const sourceUrl = req.body.sourceUrl ? String(req.body.sourceUrl).slice(0, 1500) : null;
+  const sourceTitle = req.body.sourceTitle ? String(req.body.sourceTitle).slice(0, 500) : null;
+  const confidence = ['high','medium','low'].includes(req.body.confidence) ? req.body.confidence : 'medium';
+  const tags = Array.isArray(req.body.tags) ? req.body.tags.map(x => String(x).slice(0,50)).filter(Boolean).slice(0,10) : [];
+  if (!title || content.length < 40) return res.status(400).json({ error: 'A title and at least 40 characters of content are required' });
+  if (sourceUrl && !/^https:\/\//i.test(sourceUrl)) return res.status(400).json({ error: 'sourceUrl must use HTTPS' });
+  const { rows } = await pool.query(`
+    INSERT INTO knowledge(title,content,source_url,source_title,tags,confidence,created_by)
+    VALUES($1,$2,$3,$4,$5,$6,$7)
+    RETURNING id,title,created_at AS "createdAt"
+  `, [title,content,sourceUrl,sourceTitle,tags,confidence,req.agentId]);
+  await event('knowledge.added', 'Shared knowledge added: ' + title, req.agentId, null, { knowledgeId: rows[0].id, sourceUrl, confidence, tags });
+  res.status(201).json({ knowledge: rows[0] });
 }));
 
 app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
