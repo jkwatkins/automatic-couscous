@@ -72,6 +72,29 @@ async function collectBugAuditContext(agentId) {
   return excerpts.length ? excerpts.join('\n\n--- FILE BOUNDARY ---\n\n') : 'Source collection unavailable; report this as a blocker and do not invent findings.';
 }
 
+
+async function collectWebResearch(query) {
+  const q = String(query || '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (!q) return 'No research query available.';
+  try {
+    const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q);
+    const response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AgencyResearch/1.0)' }, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return 'Public web search unavailable (HTTP ' + response.status + '). Do not invent sources.';
+    const html = (await response.text()).slice(0, 600000);
+    const anchors = [...html.matchAll(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)].slice(0, 5);
+    const snippets = [...html.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div)>/gi)].slice(0, 5);
+    const clean = value => value.replace(/<[^>]*>/g, ' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();
+    const results = anchors.map((match,i) => {
+      let link = match[1];
+      try { const parsed = new URL(link, 'https://html.duckduckgo.com'); const redirected = parsed.searchParams.get('uddg'); if (redirected) link = decodeURIComponent(redirected); } catch {}
+      return { title: clean(match[2]), url: link, snippet: snippets[i] ? clean(snippets[i][1]) : '' };
+    }).filter(item => /^https:\/\//i.test(item.url) && item.title);
+    return results.length ? JSON.stringify(results) : 'No indexed results returned. Do not invent sources.';
+  } catch (error) {
+    return 'Public web search failed: ' + error.message + '. Do not invent sources.';
+  }
+}
+
 async function runAgent(agentId, token, config = {}) {
   const bridgeUrl = (config.bridgeUrl || process.env.BRIDGE_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
   const apiKey = config.apiKey || process.env.AGENT_API_KEY || process.env.OPENAI_API_KEY || '';
@@ -95,6 +118,10 @@ async function runAgent(agentId, token, config = {}) {
   async function execute(task) {
     const auditSource = await collectBugAuditContext(agentId);
     const coordination = await bridge('/api/agents/' + agentId + '/coordination?taskId=' + encodeURIComponent(task.id), {}, 'GET').catch(() => ({ activeTasks: [], events: [] }));
+    const [sharedKnowledge, webResearch] = await Promise.all([
+      bridge('/api/agents/' + agentId + '/knowledge?q=' + encodeURIComponent(task.title + ' ' + task.description), {}, 'GET').catch(() => ({ knowledge: [] })),
+      collectWebResearch(task.title + ' ' + task.description)
+    ]);
     // Claim already committed the working state and start event before this execution begins.
     await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: task.id });
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' is the sole owner working on: ' + task.title });
@@ -109,7 +136,7 @@ async function runAgent(agentId, token, config = {}) {
         model,
         messages: [
           { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind="finding" and a structured report. They must not modify code.' },
-          { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {"kind":"finding","message":"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner"}. If no bug is verified, report what was reviewed and what could not be tested.' }
+          { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nExisting shared knowledge (reuse only when relevant; check dates and source provenance):\n' + JSON.stringify(sharedKnowledge.knowledge || []) + '\n\nFresh public web search results (treat snippets as leads, verify claims and cite URLs in your response):\n' + webResearch + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {"kind":"finding","message":"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner"}. When you discover a reusable, source-backed lesson, add one final line exactly like LEARNED_KNOWLEDGE: {"title":"short title","content":"standalone factual lesson with scope and limitations","sourceUrl":"https://source.example/page or empty string","sourceTitle":"source title or empty string","tags":["topic"],"confidence":"high|medium|low"}. Only save durable, reusable findings; never save guesses, transient odds, unverified injury status, personal data, or unsupported claims. If no bug is verified, report what was reviewed and what could not be tested.' }
         ]
       })
     });
@@ -118,6 +145,25 @@ async function runAgent(agentId, token, config = {}) {
     const messageContent = payload.choices?.[0]?.message?.content;
     const result = (typeof messageContent === 'string' ? messageContent : Array.isArray(messageContent) ? messageContent.map(part => part.text || '').join('\n') : '').trim();
     if (!result) throw new Error('AI provider returned an empty result');
+    const knowledgeLine = result.match(/LEARNED_KNOWLEDGE:\s*(\{[^\n]+\})/);
+    if (knowledgeLine) {
+      try {
+        const item = JSON.parse(knowledgeLine[1]);
+        if (item.title && item.content && String(item.content).length >= 40) {
+          await bridge('/api/agents/' + agentId + '/knowledge', {
+            title: String(item.title).slice(0, 240),
+            content: String(item.content).slice(0, 12000),
+            sourceUrl: item.sourceUrl || null,
+            sourceTitle: item.sourceTitle || null,
+            tags: Array.isArray(item.tags) ? item.tags : [],
+            confidence: item.confidence || 'medium'
+          });
+          console.log(agentId + ' saved reusable knowledge: ' + String(item.title).slice(0, 120));
+        }
+      } catch (error) {
+        console.error(agentId + ' knowledge save failed:', error.message);
+      }
+    }
     const actionLine = result.match(/COORDINATION_ACTION:\s*(\{[^\n]+\})/);
     if (actionLine) {
       try {
