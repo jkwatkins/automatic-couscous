@@ -21,40 +21,31 @@ const ROLE_GUIDANCE = {
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function collectBugAuditContext(agentId) {
-  if (!agentId.startsWith('OPS_BUG_HUNTER_')) return '';
-  const repos = [
-    { name: 'jkwatkins/betting-agency', branch: 'main' },
-    { name: 'jkwatkins/automatic-couscous', branch: 'master' }
-  ];
-  const filters = {
+  if (!agentId.startsWith('OPS_BUG_HUNTER_') && !agentId.startsWith('BETTING_')) return '';
+  const repos = [{ name: 'jkwatkins/betting-agency', branch: 'main' }, { name: 'jkwatkins/automatic-couscous', branch: 'master' }];
+  const patterns = {
     FRONTEND: /(^public\/|^src\/public\/|\.(html|css|tsx|jsx)$)/i,
     BACKEND: /(^server\/|^src\/.*\.js$|worker|api)/i,
     INTEGRATION: /(api|connector|feed|worker|wrangler|config|server)/i,
     SECURITY: /(server|auth|worker|wrangler|package\.json|\.github\/workflows)/i,
     REGRESSION: /(test|spec|package\.json|workflow|server|public\/|src\/)/i
   };
-  const scope = agentId.replace('OPS_BUG_HUNTER_', '');
+  const pattern = agentId.startsWith('OPS_BUG_HUNTER_')
+    ? patterns[agentId.replace('OPS_BUG_HUNTER_', '')]
+    : /(AGENTS\.md|README|docs\/|public\/|server\/|worker\/|tests\/|wrangler)/i;
   const excerpts = [];
   for (const repo of repos) {
     try {
-      const treeResponse = await fetch('https://api.github.com/repos/' + repo.name + '/git/trees/' + repo.branch + '?recursive=1', {
-        headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'Agency-Operations-Room-Bug-Auditor' }
-      });
-      if (!treeResponse.ok) continue;
-      const tree = await treeResponse.json();
-      const paths = (tree.tree || [])
-        .filter(item => item.type === 'blob' && item.size < 50000 && filters[scope].test(item.path))
-        .map(item => item.path).slice(0, 6);
+      const response = await fetch('https://api.github.com/repos/' + repo.name + '/git/trees/' + repo.branch + '?recursive=1', { headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'Agency-Operations-Room-Agent' } });
+      if (!response.ok) continue;
+      const tree = await response.json();
+      const paths = (tree.tree || []).filter(item => item.type === 'blob' && item.size < 40000 && pattern.test(item.path)).map(item => item.path).slice(0, 6);
       for (const filePath of paths) {
-        if (excerpts.length >= 12) break;
+        if (excerpts.length >= 10) break;
         const raw = await fetch('https://raw.githubusercontent.com/' + repo.name + '/' + repo.branch + '/' + filePath);
-        if (!raw.ok) continue;
-        const source = (await raw.text()).slice(0, 8000);
-        excerpts.push('REPOSITORY: ' + repo.name + '\nFILE: ' + filePath + '\n' + source);
+        if (raw.ok) excerpts.push('REPOSITORY: ' + repo.name + '\nFILE: ' + filePath + '\n' + (await raw.text()).slice(0, 6000));
       }
-    } catch (error) {
-      console.error(agentId + ' source collection warning:', error.message);
-    }
+    } catch (error) { console.error(agentId + ' source collection warning:', error.message); }
   }
   return excerpts.length ? excerpts.join('\n\n--- FILE BOUNDARY ---\n\n') : 'Source collection unavailable; report this as a blocker and do not invent findings.';
 }
