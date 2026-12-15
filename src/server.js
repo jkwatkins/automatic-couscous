@@ -174,6 +174,14 @@ const BUG_AUDIT_JOBS = [
   ["OPS_BUG_HUNTER_REGRESSION","Operations Room deployment and regression audit","Audit the Operations Room deployment, startup scheduler, worker startup, task queue, camera status flow, and tests for regressions."]
 ];
 
+const OPS_ROOM_FOLLOWUP_JOBS = [
+  ["EDGE","Operations Room Cloudflare inference smoke test","Verify that the currently configured Cloudflare model returns a real chat completion after the model change. Report the exact successful/failed runtime evidence and free-tier quota caveats; never expose token values."],
+  ["QA_BREAKER","Operations Room 3D camera end-to-end retest","Retest the updated Operations-default 3D camera, live agent status count, task transitions, and mobile interaction. Separate source checks from live tests and report evidence."],
+  ["OPS_BUG_HUNTER_FRONTEND","Operations Room camera post-fix regression audit","Re-audit the updated 3D Camera Room after the default-camera and working-count changes. Verify rendering logic and accurate working/standby/error states from source."],
+  ["OPS_BUG_HUNTER_INTEGRATION","Operations Room agent swarm integration retest","Verify the latest deployment starts all registered agent loops, requeues interrupted work, and feeds current task heartbeats into the public camera status endpoint."],
+  ["OPS_BUG_HUNTER_SECURITY","Operations Room recovery security retest","Review the latest task-recovery and status changes for auth boundaries, task ownership, and accidental exposure of secrets or admin-only task data."]
+];
+
 const OPS_ROOM_WORK_JOBS = [
   ["OPS_COMMANDER","Coordinate Operations Room recovery","Coordinate all Operations specialists on the 3D Camera Room showing no active workers. Read shared findings, identify the verified root cause, prevent duplicate work, and publish a concise owner-by-owner recovery plan. Do not claim a fix without live evidence."],
   ["NOVA","Operations Room live-status triage","Trace the end-to-end status path from agent token registration to heartbeat, running task, public status endpoint, and 3D Camera Room. Report exactly where a worker can appear online but not working."],
@@ -274,6 +282,19 @@ async function enqueueOperationsRoomTasks() {
     await event('task.created', 'Assigned Operations Room recovery work: ' + title, 'OPS_COMMANDER', rows[0].id);
   }
 }
+async function enqueueOperationsRoomFollowups() {
+  for (const [agentId, title, scope] of OPS_ROOM_FOLLOWUP_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const active = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND status IN ('queued','running') LIMIT 1", [agentId]);
+    if (active.rows.length) continue;
+    const recent = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1", [agentId, title]);
+    if (recent.rows.length) continue;
+    const description = scope + "\n\nThis is a second-pass recovery task for the Agency Operations Room. Inspect current source excerpts and runtime evidence. Publish findings to the shared coordination feed. Do not modify code or expose credentials. State clearly whether the task was actually executed against the live deployment or only reviewed from source.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Scheduled Operations Room follow-up: ' + title, 'OPS_COMMANDER', rows[0].id);
+  }
+}
+
 
 function asyncRoute(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -613,6 +634,7 @@ app.use((err, _req, res, _next) => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
       enqueueOperationsRoomTasks().catch(err => console.error('Initial Operations Room scheduling failed:', err.message));
+      enqueueOperationsRoomFollowups().catch(err => console.error('Initial Operations Room follow-up scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
       enqueueKnowledgeHarvestTasks().catch(err => console.error('Initial knowledge scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
