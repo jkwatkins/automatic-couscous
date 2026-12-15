@@ -235,15 +235,14 @@ function makeRoom(id){
  return group;
 }
 for(const id of ['BETTING','HOUSEHUSTLE','OPERATIONS'])makeRoom(id);
-function makeDesk(agent,index,room){
+function makeDesk(agent,index,room,cols,spacingX,spacingZ,rows){
  const root=new THREE.Group();room.add(root);
- const cols=4,spacingX=4.45,spacingZ=3.65;
  const x=(index%cols-(cols-1)/2)*spacingX;
- const z=(Math.floor(index/cols)-1)*spacingZ+1.0;
+ const z=(Math.floor(index/cols)-(rows-1)/2)*spacingZ;
  root.position.set(x,0,z);
- const top=mesh(new THREE.BoxGeometry(3.05,.18,1.55),mats.desk,root,0,1.42,0);
- mesh(new THREE.BoxGeometry(3.1,.07,1.6),mats.deskEdge,root,0,1.52,0);
- for(const dx of [-1.35,1.35])for(const dz of [-.62,.62])mesh(new THREE.BoxGeometry(.11,1.35,.11),mats.desk,root,dx,.72,dz);
+ const top=mesh(new THREE.BoxGeometry(2.5,.18,1.35),mats.desk,root,0,1.42,0);
+ mesh(new THREE.BoxGeometry(2.55,.07,1.4),mats.deskEdge,root,0,1.52,0);
+ for(const dx of [-1.08,1.08])for(const dz of [-.52,.52])mesh(new THREE.BoxGeometry(.11,1.35,.11),mats.desk,root,dx,.72,dz);
  const monitor=mesh(new THREE.BoxGeometry(1.22,.83,.12),mats.monitorFrame,root,.25,2.05,-.48);
  const screen=mesh(new THREE.BoxGeometry(1.04,.64,.025),mats.screenOff,root,.25,2.05,-.405);
  mesh(new THREE.BoxGeometry(.12,.36,.12),mats.monitorFrame,root,.25,1.58,-.45);
@@ -280,13 +279,22 @@ function applyAgent(obj,a){
  obj.agent=a;obj.working=working;obj.error=error;
 }
 function roomFor(a){return ['BETTING','HOUSEHUSTLE'].includes(a.agency)?a.agency:'OPERATIONS'}
+let knownAgentIds='';
 function rebuild(){
- for(const layer of Object.values(agentLayers)){while(layer.children.length){const child=layer.children.pop();layer.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}}
- agentObjects.clear();
  const groups={BETTING:[],HOUSEHUSTLE:[],OPERATIONS:[]};
  for(const a of latestAgents)groups[roomFor(a)].push(a);
- for(const [id,agents] of Object.entries(groups)){
-  agents.forEach((a,i)=>{const obj=makeDesk(a,i,agentLayers[id]);agentObjects.set(a.id,obj)});
+ const nextIds=latestAgents.map(a=>a.id).sort().join('|');
+ if(nextIds===knownAgentIds){for(const a of latestAgents){const obj=agentObjects.get(a.id);if(obj)applyAgent(obj,a)}}
+ else{
+  for(const layer of Object.values(agentLayers)){while(layer.children.length){const child=layer.children.pop();layer.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}}
+  agentObjects.clear();
+  for(const [id,agents] of Object.entries(groups)){
+   const cols=Math.min(6,Math.max(3,Math.ceil(Math.sqrt(agents.length*1.2))));
+   const rows=Math.max(1,Math.ceil(agents.length/cols));
+   const spacingX=18/cols,spacingZ=14/rows;
+   agents.forEach((a,i)=>{const obj=makeDesk(a,i,agentLayers[id],cols,spacingX,spacingZ,rows);agentObjects.set(a.id,obj)});
+  }
+  knownAgentIds=nextIds;
  }
  count.textContent=groups[currentCamera]?.length+' registered agents in this room · live bridge feed';
 }
