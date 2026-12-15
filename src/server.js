@@ -192,6 +192,9 @@ const OPS_ROOM_FOLLOWUP_JOBS = [
   ["OPS_BUG_HUNTER_REGRESSION","Operations full-swarm final regression pass","Verify every Operations identity is either actively working or has a completed task, and that task restart recovery does not strand work or create duplicate ownership."],
   ["SECURITY","Operations live-status access-control final retest","Verify public camera status reveals only safe agent presence and task titles, while admin-only task details, findings, and secrets remain protected."],
 
+  ["FRONTEND","Operations camera final display verification","Perform a final live UI pass on the Operations camera: verify it opens by default, live counts update, and each agent's workstation reflects actual task and heartbeat state."],
+  ["OPS_BUG_HUNTER_FRONTEND","Operations 3D room final visual defect sweep","Run a final focused visual defect sweep of the Operations 3D room after all task-queue and status-count changes. Report only reproducible defects with source evidence."],
+
 ];
 
 const OPS_ROOM_WORK_JOBS = [
