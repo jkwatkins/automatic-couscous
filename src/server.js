@@ -342,7 +342,7 @@ app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req
     WHERE id IN (SELECT id FROM picked) RETURNING *
   `, [req.agentId]);
   if (rows[0]) {
-    await pool.query('UPDATE agents SET current_task_id=$2, status='online', last_error=NULL, updated_at=NOW() WHERE id=$1', [req.agentId, rows[0].id]);
+    await pool.query("UPDATE agents SET current_task_id=$2, status='online', last_error=NULL, updated_at=NOW() WHERE id=$1", [req.agentId, rows[0].id]);
     await event('task.claimed', `${req.agentId} claimed task`, req.agentId, rows[0].id);
   }
   res.json({ task: rows[0] || null });
@@ -360,7 +360,7 @@ app.post('/api/agents/:agentId/tasks/:id/progress', requireAgent, asyncRoute(asy
 app.post('/api/agents/:agentId/tasks/:id/complete', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query("UPDATE tasks SET status='completed',progress=100,result=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, req.body.result || null]);
   if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
-  await pool.query('UPDATE agents SET current_task_id=NULL, status='error', last_error=$3, updated_at=NOW() WHERE id=$1 AND current_task_id=$2', [req.agentId, req.params.id]);
+  await pool.query("UPDATE agents SET current_task_id=NULL, status='online', last_error=NULL, updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id]);
   await event('task.completed', `${req.agentId} completed task`, req.agentId, req.params.id);
   res.json({ task: rows[0] });
 }));
@@ -369,7 +369,7 @@ app.post('/api/agents/:agentId/tasks/:id/fail', requireAgent, asyncRoute(async (
   const reason = String(req.body.reason || 'Unspecified failure').slice(0, 2000);
   const { rows } = await pool.query("UPDATE tasks SET status='failed',error=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, reason]);
   if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
-  await pool.query('UPDATE agents SET current_task_id=NULL, status='error', last_error=$3, updated_at=NOW() WHERE id=$1 AND current_task_id=$2', [req.agentId, req.params.id, reason]);
+  await pool.query("UPDATE agents SET current_task_id=NULL, status='error', last_error=$3, updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id, reason]);
   await event('task.failed', `${req.agentId} failed task`, req.agentId, req.params.id, { reason });
   res.json({ task: rows[0] });
 }));
@@ -394,6 +394,7 @@ app.post('/api/tasks/:id/fail', requireAdmin, asyncRoute(async (req, res) => {
   const reason = String(req.body.reason || 'Unspecified failure').slice(0, 2000);
   const { rows } = await pool.query("UPDATE tasks SET status='failed',error=$2,updated_at=NOW() WHERE id=$1 RETURNING *", [req.params.id, reason]);
   if (!rows.length) return res.status(404).json({ error: 'Task not found' });
+  if (rows[0].assigned_to) await pool.query("UPDATE agents SET status='error', last_error=$2, current_task_id=NULL, updated_at=NOW() WHERE id=$1", [rows[0].assigned_to, reason]);
   await event('task.failed', 'Task failed', null, req.params.id, { reason });
   res.json({ task: rows[0] });
 }));
