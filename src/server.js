@@ -391,6 +391,25 @@ async function enqueueBettingCompetitorReviewTasks() {
   if (created) console.log('Betting AI competitor-review swarm queued ' + created + ' specialist task(s).');
 }
 
+// Ensure every registered Operations identity owns one distinct recovery assignment.
+// These are real queued tasks, not fabricated working/heartbeat states. Workers claim them only when inference capacity is available.
+async function enqueueAllOperationsRecoveryTasks() {
+  let created = 0;
+  for (const [agentId, agency, role, description] of ROLES.filter(([, agency]) => agency === 'OPERATIONS')) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const title = 'Shared bridge recovery swarm: ' + agentId;
+    const active = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND status IN ('queued','running') LIMIT 1", [agentId]);
+    if (active.rows.length) continue;
+    const recent = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND created_at > NOW() - INTERVAL '6 hours' LIMIT 1", [agentId, title]);
+    if (recent.rows.length) continue;
+    const taskDescription = 'Assigned to ' + role + ' (' + agentId + '). Specialist remit: ' + description + '\\n\\nSHARED OBJECTIVE: make the Betting Agency and Operations Room agent activity integration work end-to-end without fabricated activity or paid services. Inspect the current deployed/source evidence and contribute only within your specialist remit. Verify the shared bridge authentication and event flow, PostgreSQL persistence, task ownership, immediate/periodic heartbeat, truthful working/queued/paused states, quota-safe worker recovery, and Operations Room dashboard. Coordinate through the shared feed; do not duplicate another owner. Do not expose secrets. Separate verified live results from source-only conclusions. If Cloudflare daily AI quota is exhausted, leave this assignment queued and report the exact blocker rather than repeatedly retrying or pretending to work.';
+    const { rows } = await pool.query('INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id', [title, taskDescription, agentId]);
+    await event('task.created', 'Assigned all-Operations recovery swarm work: ' + title, 'OPS_COMMANDER', rows[0].id);
+    created++;
+  }
+  if (created) console.log('All-Operations recovery swarm queued ' + created + ' specialist task(s).');
+}
+
 function asyncRoute(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -418,10 +437,14 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
+        WHEN q.id IS NOT NULL THEN 'queued'
         ELSE 'standby'
       END AS status, a.last_heartbeat, a.current_task_id, a.last_error,
-        t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress
-      FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id
+        t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress,
+        q.id AS queued_task_id, q.title AS queued_task_title
+      FROM agents a
+      LEFT JOIN tasks t ON t.id=a.current_task_id
+      LEFT JOIN LATERAL (SELECT id,title FROM tasks WHERE assigned_to=a.id AND status='queued' ORDER BY created_at ASC LIMIT 1) q ON TRUE
       ORDER BY a.agency, a.role
     `),
     pool.query("SELECT status, COUNT(*)::int AS count FROM tasks GROUP BY status")
@@ -790,6 +813,7 @@ app.use((err, _req, res, _next) => {
       enqueueBettingBridgeAuditTasks().catch(err => console.error('Initial Betting bridge debugger scheduling failed:', err.message));
       enqueueBettingCompetitorReviewTasks().catch(err => console.error('Initial Betting competitor-review scheduling failed:', err.message));
       enqueueOperationsRoomTasks().catch(err => console.error('Initial Operations Room scheduling failed:', err.message));
+      enqueueAllOperationsRecoveryTasks().catch(err => console.error('Initial all-Operations recovery swarm scheduling failed:', err.message));
       enqueueOperationsRoomFollowups().catch(err => console.error('Initial Operations Room follow-up scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
       enqueueBettingHeartbeatSwarmTasks().catch(err => console.error('Initial Betting heartbeat mega-swarm scheduling failed:', err.message));
@@ -798,6 +822,7 @@ app.use((err, _req, res, _next) => {
       setInterval(() => enqueueBettingBridgeAuditTasks().catch(err => console.error('Betting bridge debugger scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       setInterval(() => enqueueBettingCompetitorReviewTasks().catch(err => console.error('Betting competitor-review scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       setInterval(() => enqueueOperationsRoomTasks().catch(err => console.error('Operations Room scheduling failed:', err.message)), 15 * 60 * 1000).unref();
+      setInterval(() => enqueueAllOperationsRecoveryTasks().catch(err => console.error('All-Operations recovery swarm scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueBettingHeartbeatSwarmTasks().catch(err => console.error('Betting heartbeat mega-swarm scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueKnowledgeHarvestTasks().catch(err => console.error('Knowledge scheduling failed:', err.message)), 60 * 60 * 1000).unref();
