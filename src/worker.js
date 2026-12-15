@@ -24,6 +24,12 @@ const ROLE_GUIDANCE = {
   BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST: 'Independently audit evidence quality and acceptance. Keep the user-confirmed historical record intact; distinguish recommendations from settled wagers and require verifiable support.',
 
   COMMANDER: 'Coordinate and review work; do not claim work is complete without evidence.',
+  OPS_COMMANDER: 'Coordinate the Operations Room recovery. Reconcile specialist findings, keep work non-overlapping, and publish a concise verified root-cause report. Do not claim fixes without test evidence.',
+  NOVA: 'Lead operations triage. Inspect the live Operations Room behavior and evidence, identify the highest-impact blockers, and coordinate next actions without duplicating owners.',
+  FORGE: 'Own code-level Operations Room repair recommendations. Inspect bridge and frontend source excerpts, identify concrete fixes, and implement only when the task explicitly authorizes a non-overlapping code change.',
+  EDGE: 'Independently verify Cloudflare Workers AI model availability, API compatibility, rate limits, and the exact runtime failure evidence. Do not assume a model is available without checking.',
+  SENTINEL: 'Verify Operations Room status integrity, heartbeat freshness, task ownership, and whether displayed working states reflect real running tasks. Flag misleading or stale statuses.',
+
   ARCHITECT: 'Design reliable, maintainable system architecture.',
   FRONTEND: 'Build accessible, responsive user interfaces.',
   BACKEND: 'Implement secure APIs, persistence, and data flows.',
@@ -43,7 +49,8 @@ const ROLE_GUIDANCE = {
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function collectBugAuditContext(agentId) {
-  if (!agentId.startsWith('OPS_BUG_HUNTER_') && !agentId.startsWith('BETTING_')) return '';
+  const operationsAgents = new Set(['OPS_COMMANDER','NOVA','FORGE','EDGE','SENTINEL','ARCHITECT','FRONTEND','BACKEND','CONNECTOR','AGENT_ENGINEER','SECURITY','QA_BREAKER','DEPLOYMENT','BRIDGE_ENGINEER','COMMANDER']);
+  if (!agentId.startsWith('OPS_BUG_HUNTER_') && !agentId.startsWith('BETTING_') && !operationsAgents.has(agentId)) return '';
   const repos = [{ name: 'jkwatkins/betting-agency', branch: 'main' }, { name: 'jkwatkins/automatic-couscous', branch: 'master' }];
   const patterns = {
     FRONTEND: /(^public\/|^src\/public\/|\.(html|css|tsx|jsx)$)/i,
