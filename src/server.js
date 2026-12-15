@@ -103,6 +103,16 @@ function requireAgent(req, res, next) {
   req.agentId = id;
   next();
 }
+async function recoverInterruptedTasks() {
+  const { rows } = await pool.query("UPDATE tasks SET status='queued', progress=0, updated_at=NOW() WHERE status='running' RETURNING id,title,assigned_to");
+  if (!rows.length) return;
+  await pool.query("UPDATE agents SET status='standby', current_task_id=NULL, last_error=NULL, updated_at=NOW() WHERE current_task_id IS NOT NULL");
+  for (const task of rows) {
+    await event('task.requeued', 'Requeued after Operations Room worker restart: ' + task.title, 'OPS_COMMANDER', task.id);
+  }
+  console.log('Requeued ' + rows.length + ' interrupted task(s) after bridge restart.');
+}
+
 async function dbReady() {
   if (!pool) throw new Error('DATABASE_URL is not configured');
   await pool.query(`
@@ -598,6 +608,7 @@ app.use((err, _req, res, _next) => {
 (async () => {
   try {
     await dbReady();
+    await recoverInterruptedTasks();
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
