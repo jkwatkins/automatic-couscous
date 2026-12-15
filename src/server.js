@@ -334,11 +334,11 @@ app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
 
 app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NOT NULL THEN 'working' WHEN last_error IS NOT NULL THEN 'error' ELSE 'standby' END, last_error=CASE WHEN $2::uuid IS NOT NULL THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
+    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NOT NULL THEN 'working' WHEN last_error IS NOT NULL AND last_error NOT LIKE 'No heartbeat received for more than 60 seconds%' THEN 'error' ELSE 'standby' END, last_error=CASE WHEN $2::uuid IS NOT NULL OR COALESCE(last_error,'') LIKE 'No heartbeat received for more than 60 seconds%' THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
     [req.agentId, req.body.taskId || null]
   );
   if (!rows.length) return res.status(404).json({ error: 'Agent role not registered' });
-  if (rows[0].status === 'online' && rows[0].previous_status !== 'online') {
+  if (['working','standby'].includes(rows[0].status) && rows[0].previous_status !== rows[0].status) {
     await event('agent.heartbeat', `${req.agentId} heartbeat: ${rows[0].status}`, req.agentId, req.body.taskId || null);
   }
   const { previous_status, ...agent } = rows[0];
