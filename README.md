@@ -29,3 +29,23 @@ Agents are NOT online until they authenticate and send a heartbeat. Heartbeats e
 ## Local development
 npm install
 npm start
+
+## ChatGPT task intake (free Operations Room)
+
+The bridge exposes a dedicated server-to-server task intake route:
+- `POST /api/integrations/chat/tasks`
+- Authentication: `Authorization: Bearer <CHATGPT_TASK_TOKEN>`
+- JSON body: `{ "title": "...", "description": "...", "assignedTo": "BETTING_HATTER" }`
+- `assignedTo` is optional; when omitted, the task enters the shared queue for an eligible worker.
+- The endpoint uses a separate `CHATGPT_TASK_TOKEN`; it does not expose or reuse the admin token.
+- Store the token only as a Railway service variable. Never put it in browser code, GitHub source, or a chat message.
+
+Example request (run only from a trusted server-side integration):
+```sh
+curl -X POST "$BRIDGE_URL/api/integrations/chat/tasks" \
+  -H "Authorization: Bearer $CHATGPT_TASK_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Research selected NBA props","description":"Collect evidence and report sources."}'
+```
+
+This route queues work; it does not place bets or guarantee a worker has completed the task. Completion and results remain visible in the Operations Room.
