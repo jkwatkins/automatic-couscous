@@ -223,6 +223,28 @@ app.post('/api/agents/:agentId/coordination', requireAgent, asyncRoute(async (re
     if (!found.rows.length) return res.status(404).json({ error: 'Task not found' });
   }
   await event('coordination.' + kind, message, req.agentId, taskId, { kind });
+  if (kind === 'finding' && req.agentId.startsWith('OPS_BUG_HUNTER_')) {
+    const fixOwners = {
+      OPS_BUG_HUNTER_FRONTEND: 'FRONTEND',
+      OPS_BUG_HUNTER_BACKEND: 'BACKEND',
+      OPS_BUG_HUNTER_INTEGRATION: 'CONNECTOR',
+      OPS_BUG_HUNTER_SECURITY: 'SECURITY',
+      OPS_BUG_HUNTER_REGRESSION: 'QA_BREAKER'
+    };
+    const assignedTo = fixOwners[req.agentId];
+    const title = ('Investigate bug: ' + message).slice(0, 190);
+    const duplicate = await pool.query(
+      "SELECT id FROM tasks WHERE title=$1 AND status IN ('queued','running') LIMIT 1",
+      [title]
+    );
+    if (!duplicate.rows.length && assignedTo) {
+      const created = await pool.query(
+        'INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id',
+        [title, 'Reported by ' + req.agentId + '. Validate the evidence before changing code. Reproduce the defect, inspect the shared coordination feed, fix only this issue, add a regression test, and report the result. Finding: ' + message, assignedTo]
+      );
+      await event('task.created', 'Bug finding routed to ' + assignedTo + ': ' + title, req.agentId, created.rows[0].id);
+    }
+  }
   res.status(201).json({ ok: true });
 }));
 
