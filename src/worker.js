@@ -131,20 +131,27 @@ async function runAgent(agentId, token, config = {}) {
 
   console.log(agentId + ' worker loop started in shared supervisor.');
   let lastHeartbeat = 0;
+  let currentTaskId = null;
   while (true) {
     try {
       if (Date.now() - lastHeartbeat >= 25000) {
-        await bridge('/api/agents/' + agentId + '/heartbeat', {});
+        await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: currentTaskId });
         lastHeartbeat = Date.now();
       }
       const claimed = await bridge('/api/agents/' + agentId + '/tasks/claim', {});
       if (claimed.task) {
+        currentTaskId = claimed.task.id;
+        await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: currentTaskId }).catch(() => {});
         console.log(agentId + ' claimed task ' + claimed.task.id + ': ' + claimed.task.title);
         try {
           await execute(claimed.task);
+          currentTaskId = null;
+          await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: null }).catch(() => {});
         } catch (error) {
           console.error(agentId + ' task failed ' + claimed.task.id + ':', error.message);
           await bridge('/api/agents/' + agentId + '/tasks/' + claimed.task.id + '/fail', { reason: error.message.slice(0, 1800) }).catch(() => {});
+          currentTaskId = null;
+          await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: null }).catch(() => {});
         }
       } else {
         await wait(12000);
