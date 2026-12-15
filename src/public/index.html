@@ -22,6 +22,56 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 @media(max-width:900px){.layout{grid-template-columns:1fr}.rightcol{grid-template-columns:1fr 1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){header{padding:12px;align-items:flex-start;flex-direction:column}.connect{max-width:none}.connect input{flex:1}.brand h1{font-size:13px}main{padding:18px 12px 40px;gap:13px}.hero h2{font-size:22px}.kpis{gap:8px}.kpi{padding:12px}.kpi-value{font-size:24px}.layout{gap:12px}.panel{padding:13px}.rightcol{grid-template-columns:1fr}.agent-grid{grid-template-columns:1fr 1fr}.panel-head{align-items:flex-start}.panel-head .sub{white-space:normal;text-align:right}}
 @media(max-width:360px){.agent-grid{grid-template-columns:1fr}.kpi-value{font-size:21px}}
+
+/* Additive 3D Operations Room view */
+.view-switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.view-switch button[aria-pressed="true"]{background:linear-gradient(135deg,#a879ff,#5d35b5);box-shadow:0 0 18px #9465ff44}
+#roomView{display:none;min-width:0}
+#roomView.active{display:block}
+.room-heading{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.room-heading h3{margin:0;font-size:17px}
+.room-heading p{margin:4px 0 0;color:var(--muted);font-size:11px}
+.room-legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:10px}
+.room-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.room-agent{position:relative;min-width:0;background:linear-gradient(160deg,#1b1530,#0d0b15);border:1px solid #332747;border-radius:16px;padding:11px;overflow:hidden;cursor:pointer;transition:border-color .18s,transform .18s}
+.room-agent:hover,.room-agent:focus{border-color:#9465ff;transform:translateY(-2px);outline:none}
+.room-agent.error{border-color:#743644}
+.room-agent.selected{box-shadow:0 0 0 1px var(--purple),0 0 24px #9465ff22}
+.room-agent-head{display:flex;justify-content:space-between;gap:8px;align-items:start;position:relative;z-index:2}
+.room-agent-name{font-size:10px;font-weight:850;overflow-wrap:anywhere}
+.room-agent-role{font-size:9px;color:var(--muted);margin-top:2px}
+.room-state{font-size:8px;text-transform:uppercase;letter-spacing:.1em;font-weight:850;white-space:nowrap}
+.room-agent.working .room-state{color:var(--green)}.room-agent.standby .room-state{color:var(--amber)}.room-agent.error .room-state{color:var(--red)}
+.room-stage{height:156px;position:relative;margin:6px -2px 4px;perspective:650px;overflow:hidden;border-radius:11px;background:radial-gradient(ellipse at 50% 78%,#49316b66,transparent 60%),linear-gradient(145deg,#201936,#100d1a 70%)}
+.room-floor{position:absolute;left:4%;right:4%;bottom:-33px;height:90px;transform:rotateX(62deg);background:repeating-linear-gradient(90deg,#302542 0 1px,transparent 1px 38px),repeating-linear-gradient(0deg,#302542 0 1px,transparent 1px 28px);border:1px solid #3c3050}
+.room-desk{position:absolute;width:57%;height:10px;left:21.5%;bottom:43px;background:linear-gradient(180deg,#b18a55,#62452f);transform:skewY(-7deg);border-radius:3px;box-shadow:0 8px 0 #382638}
+.room-leg{position:absolute;bottom:8px;width:5px;height:38px;background:#594331;transform:skewY(-7deg);left:25%}.room-leg.right{left:72%}
+.room-monitor{position:absolute;left:43%;bottom:58px;width:35px;height:28px;background:#252039;border:3px solid #75638e;border-radius:4px;transform:skewY(-7deg);box-shadow:0 5px 0 #40334f}
+.room-screen{position:absolute;inset:3px;background:#080912;border-radius:1px;transition:background .2s,box-shadow .2s}
+.room-agent.working .room-screen{background:linear-gradient(135deg,#35f0a3,#087c56);box-shadow:0 0 16px #35f0a388}
+.room-monitor:after{content:"";position:absolute;width:5px;height:9px;left:12px;bottom:-11px;background:#75638e}
+.room-keyboard{position:absolute;left:30%;bottom:49px;width:30px;height:4px;background:#c5a6d8;transform:skewY(-7deg);border-radius:3px}
+.room-chair{position:absolute;left:22%;bottom:29px;width:23px;height:28px;border-radius:8px 8px 4px 4px;background:#47365e;border:2px solid #796095;transform:rotate(-8deg)}
+.room-chair:after{content:"";position:absolute;left:8px;bottom:-9px;width:4px;height:9px;background:#796095}
+.room-person{position:absolute;left:28%;bottom:42px;width:24px;height:44px;transition:transform .25s,opacity .25s;transform-origin:bottom center}
+.room-head{position:absolute;left:6px;top:0;width:14px;height:14px;border-radius:50%;background:#d9a77e;border:2px solid #f1c7a2}
+.room-body{position:absolute;left:3px;top:14px;width:20px;height:23px;border-radius:8px 8px 4px 4px;background:var(--avatar,#8b66c9);border:1px solid #c1a4ee}
+.room-arm{position:absolute;top:21px;left:17px;width:17px;height:5px;border-radius:5px;background:#d9a77e;transform:rotate(12deg);transform-origin:left center}
+.room-agent.working .room-person{transform:translate(13px,4px) rotate(-8deg)}
+.room-agent.working .room-arm{animation:typing .45s ease-in-out infinite alternate}
+.room-agent.standby .room-person,.room-agent.error .room-person{opacity:0;transform:translate(-38px,10px)}
+.room-agent.error .room-monitor{border-color:#a64a5d}
+.room-agent.error .room-screen{background:#09070c;box-shadow:0 0 0 1px #a63e54}
+.room-error{display:none;position:absolute;left:45%;bottom:63px;color:#ff7186;font-size:16px;font-weight:950;text-shadow:0 0 12px #ff7186}
+.room-agent.error .room-error{display:block}
+@keyframes typing{from{transform:rotate(4deg)}to{transform:rotate(28deg)}}
+.room-task{font-size:9px;color:#aaa0bd;min-height:25px;overflow-wrap:anywhere}
+.room-details{margin-top:14px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#100d19;color:var(--muted);font-size:11px;min-height:50px}
+.room-details strong{color:#fff}
+@media(max-width:1000px){.room-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){.room-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.room-stage{height:140px}.room-agent{padding:9px}}
+@media(max-width:380px){.room-grid{grid-template-columns:1fr}.room-stage{height:155px}}
+
 </style>
 </head>
 <body>
@@ -31,6 +81,8 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 </header>
 <main>
  <div class="hero"><div><div class="eyebrow">Command & control</div><h2>Agent Operations</h2><p>Live visibility into registered workers, tasks, and project activity.</p></div><div class="health"><span id="healthdot" class="dot"></span><span id="healthtext">Awaiting secure connection</span><span id="updated"></span></div></div>
+ <div class="view-switch" role="group" aria-label="Operations Room view"><button id="dashboardTab" aria-pressed="true">Dashboard</button><button id="roomTab" class="secondary" aria-pressed="false">3D Operations Room</button></div>
+ <div id="dashboardView">
  <div id="notice" class="locked">Dashboard locked. Enter the admin token stored in Railway to view live data.</div>
  <section class="kpis">
   <div class="kpi"><div class="kpi-label">Registered agents</div><div id="total" class="kpi-value">—</div><div class="kpi-note">Known workstream identities</div></div>
@@ -40,7 +92,7 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
  </section>
  <div class="layout">
   <section class="panel">
-   <div class="panel-head"><h3>Agent roster</h3><div class="status-legend" aria-label="Agent status legend"><span class="legend-item"><i class="legend-dot online"></i>Online</span><span class="legend-item"><i class="legend-dot standby"></i>Standing by</span><span class="legend-item"><i class="legend-dot inactive"></i>Inactive</span><span id="agentcount" class="sub">Waiting for data</span></div></div>
+   <div class="panel-head"><h3>Agent roster</h3><div class="status-legend" aria-label="Agent status legend"><span class="legend-item"><i class="legend-dot online"></i>Working</span><span class="legend-item"><i class="legend-dot standby"></i>Standing by</span><span class="legend-item"><i class="legend-dot inactive"></i>Error</span><span id="agentcount" class="sub">Waiting for data</span></div></div>
    <div class="filters" id="filters"><button class="filter active" data-agency="ALL">All projects</button><button class="filter" data-agency="BETTING">Betting Agency</button><button class="filter" data-agency="HOUSEHUSTLE">HOUSEHUSTLE</button><button class="filter" data-agency="OPERATIONS">Operations</button></div>
    <div class="searchrow"><input id="agentsearch" placeholder="Search agents or roles…" autocomplete="off"></div>
    <div id="agents" class="agent-grid"><div class="empty">Connect to load agent roster.</div></div>
@@ -61,6 +113,8 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
   <section class="panel"><div class="panel-head"><h3>Live activity</h3><span class="sub">Authenticated bridge events</span></div><div id="events" class="event-list"><div class="empty">Connect to load activity.</div></div></section>
  </div>
  <div class="foot">Statuses come from authenticated bridge heartbeats. A registered identity is not proof that an external ChatGPT workstream is connected.</div>
+ </div>
+ <section id="roomView" aria-label="3D Operations Room"><div class="room-heading"><div><h3>Agent Workstations</h3><p>Each desk reflects the agent’s actual bridge status and assigned task.</p></div><div class="room-legend"><span>🟢 Working</span><span>🟡 Standing by</span><span>🔴 Error</span></div></div><div id="roomGrid" class="room-grid"><div class="empty">Connect to load workstations.</div></div><div id="roomDetails" class="room-details">Select an agent workstation to inspect its current activity.</div></section>
 </main>
 <script>
 let adminToken='',allAgents=[],selectedAgency='ALL',refreshing=false;
@@ -68,7 +122,15 @@ const $=id=>document.getElementById(id);
 async function api(path,opts={}){const res=await fetch(path,{...opts,headers:{'Content-Type':'application/json','Authorization':'Bearer '+adminToken,...opts.headers}});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error||('HTTP '+res.status));return data}
 function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function timeAgo(value){if(!value)return 'No heartbeat yet';const seconds=Math.max(0,Math.floor((Date.now()-new Date(value).getTime())/1000));return seconds<60?seconds+'s ago':seconds<3600?Math.floor(seconds/60)+'m ago':Math.floor(seconds/3600)+'h ago'}
-function renderAgents(){const q=$('agentsearch').value.trim().toLowerCase();const list=allAgents.filter(a=>(selectedAgency==='ALL'||a.agency===selectedAgency)&&(!q||[a.id,a.role,a.description,a.agency].join(' ').toLowerCase().includes(q)));$('agentcount').textContent=list.length+' of '+allAgents.length+' identities';$('agents').innerHTML=list.length?list.map(a=>{const age=a.last_heartbeat?Math.max(0,Date.now()-new Date(a.last_heartbeat).getTime()):Infinity;const status=a.status==='online'?'online':age<=10*60*1000?'standby':'inactive';const label=status==='online'?'Online':status==='standby'?'Standing by':'Inactive';return '<article class="agent"><div class="agent-top"><div><div class="agent-name">'+safe(a.role)+'</div><div class="agent-role">'+safe(a.agency)+' · '+safe(a.id)+'</div></div><span class="status '+status+'" role="img" aria-label="'+label+'" title="'+label+'"></span></div><div class="agent-meta">'+(a.current_task_title?safe(a.current_task_title)+' · '+safe(a.current_task_progress||0)+'%':timeAgo(a.last_heartbeat))+'</div></article>'}).join(''):'<div class="empty">No agents match this filter.</div>'}
+function agentState(a){if(a.status==='error'||a.status==='offline')return 'error';if(a.status==='online'&&a.current_task_status==='running'&&a.current_task_id)return 'working';return 'standby'}
+function stateLabel(s){return s==='working'?'Working':s==='error'?'Error':'Standing by'}
+function renderAgents(){const q=$('agentsearch').value.trim().toLowerCase();const list=allAgents.filter(a=>(selectedAgency==='ALL'||a.agency===selectedAgency)&&(!q||[a.id,a.role,a.description,a.agency].join(' ').toLowerCase().includes(q)));$('agentcount').textContent=list.length+' of '+allAgents.length+' identities';$('agents').innerHTML=list.length?list.map(a=>{const state=agentState(a);const label=stateLabel(state);return '<article class="agent"><div class="agent-top"><div><div class="agent-name">'+safe(a.role)+'</div><div class="agent-role">'+safe(a.agency)+' · '+safe(a.id)+'</div></div><span class="status '+(state==='working'?'online':state==='error'?'inactive':'standby')+'" role="img" aria-label="'+label+'" title="'+label+'"></span></div><div class="agent-meta">'+(state==='error'?safe(a.last_error||'Agent error'):a.current_task_title?safe(a.current_task_title)+' · '+safe(a.current_task_progress||0)+'%':timeAgo(a.last_heartbeat))+'</div></article>'}).join(''):'<div class="empty">No agents match this filter.</div>';renderRoom()}
+function renderRoom(){const grid=$('roomGrid');if(!grid)return;const list=allAgents.filter(a=>selectedAgency==='ALL'||a.agency===selectedAgency);grid.innerHTML=list.length?list.map((a,index)=>{const state=agentState(a);const avatar=['#8b66c9','#397f9a','#b47a45','#8c577f','#5b8b69'][index%5];const task=state==='error'?(a.last_error||'Agent reported an error'):state==='working'?(a.current_task_title||'Working on assigned task'):'No active task';return '<article class="room-agent '+state+'" data-agent="'+safe(a.id)+'" tabindex="0" role="button" aria-label="'+safe(a.role)+' — '+stateLabel(state)+'" style="--avatar:'+avatar+'"><div class="room-agent-head"><div><div class="room-agent-name">'+safe(a.role)+'</div><div class="room-agent-role">'+safe(a.agency)+' · '+safe(a.id)+'</div></div><span class="room-state">'+stateLabel(state)+'</span></div><div class="room-stage" aria-hidden="true"><div class="room-floor"></div><div class="room-chair"></div><div class="room-person"><div class="room-head"></div><div class="room-body"></div><div class="room-arm"></div></div><div class="room-desk"></div><div class="room-leg"></div><div class="room-leg right"></div><div class="room-monitor"><div class="room-screen"></div></div><div class="room-keyboard"></div><div class="room-error">!</div></div><div class="room-task">'+safe(task)+'</div></article>'}).join(''):'<div class="empty">No agents in this group.</div>'}
+function selectRoomAgent(id){const a=allAgents.find(x=>x.id===id);if(!a)return;const state=agentState(a);$('roomDetails').innerHTML='<strong>'+safe(a.role)+'</strong> · '+safe(a.agency)+'<br>Status: '+stateLabel(state)+' · Last heartbeat: '+safe(timeAgo(a.last_heartbeat))+'<br>Current task: '+safe(a.current_task_title||'None')+(a.last_error?'<br>Error: '+safe(a.last_error):'');document.querySelectorAll('.room-agent').forEach(el=>el.classList.toggle('selected',el.dataset.agent===id))}
+$('roomGrid').addEventListener('click',e=>{const card=e.target.closest('.room-agent');if(card)selectRoomAgent(card.dataset.agent)});
+$('roomGrid').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('room-agent')){e.preventDefault();selectRoomAgent(e.target.dataset.agent)}});
+function setView(view){const room=view==='room';$('dashboardView').classList.toggle('hidden',room);$('roomView').classList.toggle('active',room);$('dashboardTab').setAttribute('aria-pressed',String(!room));$('roomTab').setAttribute('aria-pressed',String(room));$('dashboardTab').classList.toggle('secondary',room);$('roomTab').classList.toggle('secondary',!room)}
+$('dashboardTab').onclick=()=>setView('dashboard');$('roomTab').onclick=()=>setView('room');
 function renderTasks(tasks){$('tasks').innerHTML=tasks.length?tasks.map(t=>'<div class="task"><div class="task-title">'+safe(t.title)+'<span class="pill">'+safe(t.status)+'</span></div><div class="task-meta">'+safe(t.assigned_to||'Unassigned')+' · '+Number(t.progress||0)+'% · '+timeAgo(t.updated_at)+'</div><div class="progress"><span style="width:'+Math.max(0,Math.min(100,Number(t.progress)||0))+'%"></span></div>'+(t.error?'<div class="message error">'+safe(t.error)+'</div>':'')+'</div>').join(''):'<div class="empty">No tasks recorded yet.</div>'}
 function renderEvents(events){$('events').innerHTML=events.length?events.slice().reverse().map(e=>'<div class="event"><time>'+safe(new Date(e.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}))+'</time><div>'+safe(e.message)+'</div></div>').join(''):'<div class="empty">No bridge events yet.</div>'}
 async function refresh(){if(refreshing)return;refreshing=true;try{const health=await fetch('/api/health').then(r=>r.json());if(!adminToken){const status=await fetch('/api/public/agent-status',{cache:'no-store'}).then(r=>r.json());allAgents=status.agents||[];const counts=status.taskCounts||{};const online=allAgents.filter(a=>a.status==='online').length;$('total').textContent=allAgents.length;$('online').textContent=online;$('active').textContent=Number(counts.queued||0)+Number(counts.running||0);$('completed').textContent=Number(counts.completed||0);$('healthdot').className='dot '+(health.status==='healthy'?'ok':'bad');$('healthtext').textContent=health.status==='healthy'?'Bridge healthy':'Bridge degraded';$('updated').textContent='· '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});$('notice').textContent='Live read-only heartbeat board · task details require admin access';$('notice').className='locked';renderAgents();$('tasks').innerHTML='<div class="empty">Connect with admin access to view task details.</div>';$('events').innerHTML='<div class="empty">Connect with admin access to view the activity feed.</div>';return;}const [agents,tasks,events]=await Promise.all([api('/api/agents'),api('/api/tasks'),api('/api/events')]);allAgents=agents.agents||[];const online=allAgents.filter(a=>a.status==='online').length;$('total').textContent=allAgents.length;$('online').textContent=online;$('active').textContent=(tasks.tasks||[]).filter(t=>['queued','running'].includes(t.status)).length;$('completed').textContent=(tasks.tasks||[]).filter(t=>t.status==='completed').length;$('healthdot').className='dot '+(health.status==='healthy'?'ok':'bad');$('healthtext').textContent=health.status==='healthy'?'Bridge healthy':'Bridge degraded';$('updated').textContent='· '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});$('notice').textContent='Secure connection active · live data refreshes every 5 seconds';$('notice').className='message success';renderAgents();renderTasks(tasks.tasks||[]);renderEvents(events.events||[]);const current=$('assignee').value;$('assignee').innerHTML='<option value="">Auto / unassigned</option>'+allAgents.map(a=>'<option value="'+safe(a.id)+'">'+safe(a.agency)+' · '+safe(a.role)+'</option>').join('');$('assignee').value=current;}catch(e){$('notice').textContent=e.message;$('notice').className='message error';$('healthdot').className='dot bad';$('healthtext').textContent='Connection issue';}finally{refreshing=false}}
