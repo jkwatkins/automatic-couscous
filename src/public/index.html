@@ -97,12 +97,22 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 @media(max-width:600px){#threeRoom{height:55vh;min-height:340px}.camera-top{padding:12px}.camera-selectors{gap:5px}.camera-selectors button{padding:8px 9px;font-size:9px}}
 
 .knowledge-list{display:grid;gap:9px}.knowledge-item{background:#0d0b15;border:1px solid #2a2238;border-radius:11px;padding:10px}.knowledge-title{font-size:11px;font-weight:800;line-height:1.35}.knowledge-meta{font-size:9px;color:var(--muted);margin:4px 0}.knowledge-excerpt{font-size:10px;color:#d7d0e4;line-height:1.45}.knowledge-source{font-size:10px;color:var(--gold);text-decoration:none;display:inline-block;margin-top:6px}.knowledge-source:hover{text-decoration:underline}
+
+/* Shared seasonal theme selector */
+.theme-control{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:10px;white-space:nowrap}
+.theme-control select{width:auto;min-width:112px;padding:7px 9px;font-size:10px;border-radius:9px;background:var(--panel);color:var(--text);border:1px solid var(--line)}
+body[data-theme="christmas"]{--bg:#101713;--panel:#19251f;--panel2:#22352b;--line:#385344;--text:#f6f3e9;--muted:#b9c8bd;--gold:#e8c66d;--purple:#b94755;--purple2:#7e2938;--green:#70d6a0}
+body[data-theme="christmas"]{background:radial-gradient(ellipse at 12% -10%,#4b202b 0,transparent 36%),radial-gradient(ellipse at 100% 10%,#174b35 0,transparent 30%),var(--bg)}
+body[data-theme="christmas"] .primary,body[data-theme="christmas"] .ops-mark{background:linear-gradient(135deg,#e8c66d,#c69a3f);color:#251b12}
+body[data-theme="christmas"] nav button.active,body[data-theme="christmas"] nav button:hover,body[data-theme="christmas"] .filters button.selected{background:#542b35;border-color:#a34b59}
+body[data-theme="christmas"] .stats article,body[data-theme="christmas"] .panel,body[data-theme="christmas"] .item,body[data-theme="christmas"] .game-card{background:linear-gradient(145deg,#20352a,#17231d)}
+@media(max-width:600px){.theme-control{font-size:9px}.theme-control select{min-width:100px;padding:6px}}
 </style>
 </head>
 <body>
 <header>
  <div class="brand"><div class="mark">O</div><div><h1>OPERATIONS ROOM</h1><div class="sub">ONE COMMAND CENTER · ALL PROJECTS</div></div></div>
- <div class="connect"><input id="token" type="password" placeholder="Admin access token" autocomplete="off"><button id="connect">Connect</button><button id="lock" class="secondary hidden">Lock</button></div>
+ <div class="connect"><label class="theme-control">Theme <select id="themeSelect" aria-label="Choose website theme"><option value="classic">Purple &amp; Gold</option><option value="christmas">Christmas</option></select></label><input id="token" type="password" placeholder="Admin access token" autocomplete="off"><button id="connect">Connect</button><button id="lock" class="secondary hidden">Lock</button></div>
 </header>
 <main>
  <div class="hero"><div><div class="eyebrow">Command & control</div><h2>Agent Operations</h2><p>Live visibility into registered workers, tasks, and project activity.</p></div><div class="health"><span id="healthdot" class="dot"></span><span id="healthtext">Awaiting secure connection</span><span id="updated"></span></div></div>
@@ -374,5 +384,8 @@ chooseCamera('OPERATIONS');resize();updateAgents();setInterval(updateAgents,5000
 renderer.setAnimationLoop(()=>{controls.update();for(const obj of agentObjects.values()){if(obj.working){const t=performance.now()*.008;obj.armL.rotation.z=-.75+Math.sin(t)*.13;obj.armR.rotation.z=.75-Math.cos(t)*.13;obj.avatar.position.y=Math.sin(t*1.4)*.015}else if(obj.error){obj.warning.rotation.y+=.008}}if(hasSize)renderer.render(scene,camera)});
 </script>
 
-</body>
+
+<script>
+(()=>{const key='betting-agency-theme-v1',select=document.getElementById('themeSelect');if(!select)return;const apply=value=>{const theme=value==='christmas'?'christmas':'classic';document.body.dataset.theme=theme;select.value=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='christmas'?'#101713':'#160F24';try{localStorage.setItem(key,theme)}catch{}};let saved='classic';try{saved=localStorage.getItem(key)||'classic'}catch{}apply(saved);select.addEventListener('change',()=>apply(select.value));})();
+</script></body>
 </html>
