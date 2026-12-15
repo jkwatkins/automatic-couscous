@@ -165,6 +165,7 @@ $('commanderform').onsubmit=async e=>{e.preventDefault();const task=$('command')
 refresh();setInterval(()=>refresh(),5000);
 </script>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js';
@@ -192,6 +193,7 @@ scene.add(new THREE.HemisphereLight(0xbba5ff,0x21172c,2.0));
 const keyLight=new THREE.DirectionalLight(0xffe8ca,2.5);keyLight.position.set(-7,13,9);keyLight.castShadow=true;keyLight.shadow.mapSize.set(1024,1024);scene.add(keyLight);
 const fillLight=new THREE.PointLight(0x8455ff,38,32);fillLight.position.set(8,7,-7);scene.add(fillLight);
 const rooms={};
+const agentLayers={};
 const agentObjects=new Map();
 let currentCamera='BETTING',latestAgents=[],selectedId=null,hasSize=false;
 const mats={
@@ -229,6 +231,7 @@ function makeRoom(id){
  const sign=labelSprite(id==='BETTING'?'BETTING AGENCY':id==='HOUSEHUSTLE'?'HOUSEHUSTLE':'OPERATIONS ROOM','#f2d58b');
  sign.position.set(0,4.05,-8.18);sign.scale.set(5.6,1.4,1);group.add(sign);
  const ceiling=mesh(new THREE.BoxGeometry(19.7,.12,16.7),new THREE.MeshStandardMaterial({color:0x161020,transparent:true,opacity:.22}),group,0,4.95,0);
+ const layer=new THREE.Group();group.add(layer);agentLayers[id]=layer;
  return group;
 }
 for(const id of ['BETTING','HOUSEHUSTLE','OPERATIONS'])makeRoom(id);
@@ -278,12 +281,12 @@ function applyAgent(obj,a){
 }
 function roomFor(a){return ['BETTING','HOUSEHUSTLE'].includes(a.agency)?a.agency:'OPERATIONS'}
 function rebuild(){
- for(const room of Object.values(rooms))while(room.children.length>10){const child=room.children[room.children.length-1];room.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}
+ for(const layer of Object.values(agentLayers)){while(layer.children.length){const child=layer.children.pop();layer.remove(child);child.traverse?.(o=>{if(o.geometry)o.geometry.dispose()})}}
  agentObjects.clear();
  const groups={BETTING:[],HOUSEHUSTLE:[],OPERATIONS:[]};
  for(const a of latestAgents)groups[roomFor(a)].push(a);
  for(const [id,agents] of Object.entries(groups)){
-  agents.forEach((a,i)=>{const obj=makeDesk(a,i,rooms[id]);agentObjects.set(a.id,obj)});
+  agents.forEach((a,i)=>{const obj=makeDesk(a,i,agentLayers[id]);agentObjects.set(a.id,obj)});
  }
  count.textContent=groups[currentCamera]?.length+' registered agents in this room · live bridge feed';
 }
@@ -307,8 +310,7 @@ function pickAgent(event){
  const hits=ray.intersectObjects([...agentObjects.values()].map(o=>o.root),true);
  if(!hits.length)return;
  let node=hits[0].object;while(node&&!node.userData.agentId)node=node.parent;
- const id=node?.userData.agentId||[...agentObjects.entries()].find(([id,o])=>o.root===hits[0].object.parent)?.[0];
- const match=[...agentObjects.entries()].find(([key,o])=>hits[0].object===o.root||o.root.getObjectById(hits[0].object.id));
+ const match=[...agentObjects.entries()].find(([key,o])=>o.root===node||o.root.getObjectById(hits[0].object.id));
  if(match){selectedId=match[0];const a=match[1].agent;const status=match[1].working?'Working':match[1].error?'Error':'Standing by';detail.innerHTML='<strong>'+escapeHtml(a.role||a.id)+'</strong> · '+escapeHtml(a.agency)+'<br>Status: '+status+' · Last heartbeat: '+escapeHtml(a.last_heartbeat?new Date(a.last_heartbeat).toLocaleString():'Not recorded')+'<br>Task: '+escapeHtml(a.current_task_title||'No active task')+(a.last_error?'<br>Error: '+escapeHtml(a.last_error):'');}
 }
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
