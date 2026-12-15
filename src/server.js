@@ -173,14 +173,17 @@ const BETTING_WORK_JOBS = [
 ];
 
 async function enqueueBettingWorkTasks() {
+  let createdCount = 0;
   for (const [agentId, title, scope] of BETTING_WORK_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
-    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND created_at > NOW() - INTERVAL '6 hours' LIMIT 1", [agentId]);
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND created_at > NOW() - INTERVAL '45 minutes' AND status IN ('queued','running','completed') LIMIT 1", [agentId]);
     if (exists.rows.length) continue;
     const description = scope + "\n\nInspect https://github.com/jkwatkins/betting-agency (main), including source, tests, and docs. Give file paths/line references, evidence, verified facts versus unknowns, priority, and a specific next action. Do not claim tests or code changes unless actually done. Publish actionable findings to the shared coordination feed using kind=finding.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
     await event('task.created', 'Scheduled Betting Agency specialist work: ' + title, 'BETTING_HATTER', rows[0].id);
+    createdCount++;
   }
+  if (createdCount) console.log('Betting Agency scheduler queued ' + createdCount + ' specialist task(s).');
 }
 
 async function enqueueBugAuditTasks() {
@@ -211,6 +214,22 @@ app.get('/api/health', asyncRoute(async (_req, res) => {
     agentsOnline: null,
     note: 'Agent presence is determined by authenticated heartbeats.'
   });
+}));
+
+// Read-only public heartbeat board. Exposes status and task titles only; task descriptions/results remain admin-only.
+app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
+  await pool.query("UPDATE agents SET status='offline' WHERE last_heartbeat IS NULL OR last_heartbeat < NOW() - INTERVAL '60 seconds'");
+  const [agents, counts] = await Promise.all([
+    pool.query(`
+      SELECT a.id, a.agency, a.role, a.status, a.last_heartbeat,
+        t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress
+      FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id
+      ORDER BY a.agency, a.role
+    `),
+    pool.query("SELECT status, COUNT(*)::int AS count FROM tasks GROUP BY status")
+  ]);
+  const taskCounts = Object.fromEntries(counts.rows.map(row => [row.status, row.count]));
+  res.json({ agents: agents.rows, taskCounts, updatedAt: new Date().toISOString() });
 }));
 
 app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
@@ -424,7 +443,7 @@ app.use((err, _req, res, _next) => {
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
-      setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 60 * 60 * 1000).unref();
+      setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       if (process.env.ENABLE_AGENT_WORKERS === 'true') {
         const { spawn } = require('child_process');
         const supervisor = spawn(process.execPath, [path.join(__dirname, 'supervisor.js')], {
