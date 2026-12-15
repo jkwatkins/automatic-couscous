@@ -138,7 +138,34 @@ async function runAgent(agentId, token, config = {}) {
     return data;
   }
 
+  let stopTaskHeartbeat = null;
+
+  function startTaskHeartbeat(taskId) {
+    let inFlight = false;
+    const pulse = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await bridge('/api/agents/' + agentId + '/heartbeat', { taskId });
+      } catch (error) {
+        console.warn(agentId + ' heartbeat pulse failed:', error.message);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = setInterval(pulse, 20000);
+    if (typeof timer.unref === 'function') timer.unref();
+    return async () => {
+      clearInterval(timer);
+      while (inFlight) await wait(25);
+    };
+  }
+
   async function execute(task) {
+    // Start the heartbeat ticker before source collection, web research, or model queueing.
+    // These steps can take longer than the public board's 90-second freshness window.
+    stopTaskHeartbeat = startTaskHeartbeat(task.id);
+    await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: task.id });
     const auditSource = await collectBugAuditContext(agentId);
     const coordination = await bridge('/api/agents/' + agentId + '/coordination?taskId=' + encodeURIComponent(task.id), {}, 'GET').catch(() => ({ activeTasks: [], events: [] }));
     const [sharedKnowledge, webResearch] = await Promise.all([
@@ -240,6 +267,11 @@ async function runAgent(agentId, token, config = {}) {
       }
     }
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 90 });
+    // Stop and drain the heartbeat before the completion endpoint clears current_task_id.
+    if (stopTaskHeartbeat) {
+      await stopTaskHeartbeat();
+      stopTaskHeartbeat = null;
+    }
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/complete', { result: { text: result } });
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' completed: ' + task.title });
     console.log(agentId + ' completed task ' + task.id + ': ' + task.title);
@@ -265,6 +297,10 @@ async function runAgent(agentId, token, config = {}) {
           await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: null }).catch(() => {});
         } catch (error) {
           console.error(agentId + ' task failed ' + claimed.task.id + ':', error.message);
+          if (stopTaskHeartbeat) {
+            await stopTaskHeartbeat();
+            stopTaskHeartbeat = null;
+          }
           await bridge('/api/agents/' + agentId + '/tasks/' + claimed.task.id + '/fail', { reason: error.message.slice(0, 1800) }).catch(() => {});
           currentTaskId = null;
           await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: null }).catch(() => {});
