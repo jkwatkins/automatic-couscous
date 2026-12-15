@@ -53,7 +53,12 @@ const ROLES = [
   ["OPS_BUG_HUNTER_BACKEND","OPERATIONS","Backend Bug Hunter","Audit APIs, server logic, validation, persistence, errors, and data integrity."],
   ["OPS_BUG_HUNTER_INTEGRATION","OPERATIONS","Integration Bug Hunter","Audit external feeds, API contracts, bridge communication, configuration, and cross-service failures."],
   ["OPS_BUG_HUNTER_SECURITY","OPERATIONS","Security Bug Hunter","Audit authentication, authorization, secret handling, input safety, privacy, and security regressions."],
-  ["OPS_BUG_HUNTER_REGRESSION","OPERATIONS","Regression Bug Hunter","Audit tests, workflows, releases, and user-critical flows for regressions and missing coverage."]
+  ["OPS_BUG_HUNTER_REGRESSION","OPERATIONS","Regression Bug Hunter","Audit tests, workflows, releases, and user-critical flows for regressions and missing coverage."],
+  ["BETTING_COMPETITOR_PROPS_RESEARCHER","BETTING","Competitor Prop Researcher","Benchmark public player-prop research tools, hit-rate views, filters, matchup context, and player discovery."],
+  ["BETTING_COMPETITOR_ODDS_RESEARCHER","BETTING","Competitor Odds & Market Researcher","Benchmark odds screens, line shopping, price history, market movement, and source transparency."],
+  ["BETTING_COMPETITOR_LIVE_RESEARCHER","BETTING","Competitor Live Research Specialist","Benchmark live game centers, in-game props, score context, refresh behavior, and stale-data handling."],
+  ["BETTING_COMPETITOR_TRACKING_RESEARCHER","BETTING","Competitor Tracking UX Researcher","Benchmark pick tracking, bet ledgers, settlement workflows, mobile usability, and accountability features."],
+  ["BETTING_COMPETITOR_PRODUCT_STRATEGIST","BETTING","Competitor Product Strategist","Synthesize competitor strengths into a free-first product roadmap without copying protected code or assets."]
 ];
 
 // Register any additional Railway agent-token identities automatically; no fixed agent-count limit.
@@ -166,12 +171,13 @@ async function event(type, message, agentId = null, taskId = null, data = null) 
     [type, message, agentId, taskId, data]
   );
 }
+const BETTING_SITE_URL = "https://betting-agency-api.james-4232.workers.dev/";
 const BUG_AUDIT_JOBS = [
-  ["OPS_BUG_HUNTER_FRONTEND","Operations Room 3D camera frontend audit","Audit the Operations Room 3D Camera view only: camera switching, room grouping, canvas rendering, live refresh, mobile layout, and accurate working/standby/error display."],
-  ["OPS_BUG_HUNTER_BACKEND","Operations Room heartbeat and task API audit","Audit the Operations Room bridge API only: agent heartbeats, current_task_id, task claim/progress/complete/fail routes, status SQL, and stale/error handling."],
-  ["OPS_BUG_HUNTER_INTEGRATION","Operations Room Cloudflare integration audit","Audit the Operations Room supervisor, worker loops, Cloudflare Workers AI endpoint/model configuration, token handling, rate limits, and provider failures."],
-  ["OPS_BUG_HUNTER_SECURITY","Operations Room security audit","Audit Operations Room authentication, public status data exposure, agent token isolation, admin routes, and secret handling. Never print secret values."],
-  ["OPS_BUG_HUNTER_REGRESSION","Operations Room deployment and regression audit","Audit the Operations Room deployment, startup scheduler, worker startup, task queue, camera status flow, and tests for regressions."]
+  ["OPS_BUG_HUNTER_FRONTEND","Betting Agency live-site frontend and mobile test","Open the deployed Betting Agency website in a real browser test session. Test the game board, league filters, game selection, prop/research panels, page sections, phone widths, buttons, and visible errors. Record exact reproduction steps and screenshots when available."],
+  ["OPS_BUG_HUNTER_BACKEND","Betting Agency API and data-integrity test","Test the deployed Betting Agency API routes and their response contracts. Check game schedules, research, prop-feed status, malformed inputs, missing data, timeouts, and whether errors are reported honestly without fabricated props."],
+  ["OPS_BUG_HUNTER_INTEGRATION","Betting Agency ESPN and props-feed integration test","Test the live website's ESPN schedule/score/research integration and separate player-props provider. Check selected-game matching, cross-game leakage, refresh timing, caching, provider outage behavior, and stale timestamps."],
+  ["OPS_BUG_HUNTER_SECURITY","Betting Agency security and privacy test","Test the deployed website and API for exposed secrets, unsafe input rendering, accidental private data, unsafe API methods, and security headers. Never print or store secret values."],
+  ["OPS_BUG_HUNTER_REGRESSION","Betting Agency end-to-end regression test","Run the five browser-test tracks against the deployed Betting Agency website. Verify core research, approval, parlay-draft, tracking, settlement, backup/restore, and responsive flows. Report each pass, fail, or blocked step."]
 ];
 
 const OPS_ROOM_WORK_JOBS = [
@@ -213,7 +219,12 @@ const BETTING_WORK_JOBS = [
   ["BETTING_SECURITY_PRIVACY_ENGINEER","Audit security and privacy","Inspect auth, APIs, worker, deployment, local storage, and secret handling; report risks without exposing secrets."],
   ["BETTING_QA_ACCESSIBILITY_ENGINEER","Audit core flows and accessibility","Review game board, selected game, props loading, empty/error states, mobile, keyboard, and accessible labels."],
   ["BETTING_PERFORMANCE_RELIABILITY_ENGINEER","Audit reliability","Review polling, rate limits, timeouts, retries, stale states, and provider outage recovery."],
-  ["BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST","Independent acceptance review","Identify blockers to trusting games, props, odds, injuries, and research; define release acceptance criteria."]
+  ["BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST","Independent acceptance review","Identify blockers to trusting games, props, odds, injuries, and research; define release acceptance criteria."],
+  ["BETTING_COMPETITOR_PROPS_RESEARCHER","Benchmark player-prop research competitors","Compare public player-prop workflows across Props.Cash, Outlier, BettingPros, Action Network, and similar tools. Evaluate player search, hit-rate windows, matchup filters, stat definitions, chart clarity, and missing-data honesty. Cite first-party product/help/pricing URLs and recommend free-first improvements for Betting Agency."],
+  ["BETTING_COMPETITOR_ODDS_RESEARCHER","Benchmark odds and market competitors","Compare public odds-screen workflows across OddsJam, Unabated, Outlier, Action Network, and similar tools. Evaluate book/market coverage, line shopping, price timestamps, line movement, fair-price explanations, and data provenance. Cite primary sources and recommend features that can be built without paid feeds."],
+  ["BETTING_COMPETITOR_LIVE_RESEARCHER","Benchmark live game and in-play research competitors","Compare public live game-center and in-game research workflows across major sports research platforms. Evaluate live score context, player opportunity, prop refresh, delay labels, injury/availability updates, and stale-data warnings. Cite primary sources and identify no-cost implementation ideas."],
+  ["BETTING_COMPETITOR_TRACKING_RESEARCHER","Benchmark pick tracking and accountability competitors","Compare public tracking workflows across Pikkit, Action Network, and other trackers. Evaluate pick history, bet syncing claims, closing-line value, settlement verification, export/backup, filters, and privacy. Recommend free-first features and clearly distinguish manual from verified records."],
+  ["BETTING_COMPETITOR_PRODUCT_STRATEGIST","Synthesize competitor research into a product plan","Synthesize the four competitor research workstreams into a prioritized Betting Agency roadmap. Focus on combining best-in-class ideas into a distinct product, mobile-first workflow, transparent free tier, evidence/provenance, and reliable testing. Do not copy source code, trademarks, paid data, or protected visual assets."]
 ];
 
 async function enqueueBettingWorkTasks() {
@@ -256,9 +267,9 @@ async function enqueueKnowledgeHarvestTasks() {
 async function enqueueBugAuditTasks() {
   for (const [agentId, title, scope] of BUG_AUDIT_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
-    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND (status IN ('queued','running') OR (status='completed' AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId]);
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND (status IN ('queued','running') OR (status='completed' AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId, title]);
     if (exists.rows.length) continue;
-    const description = scope + "\n\nAudit only the Agency Operations Room repository: https://github.com/jkwatkins/automatic-couscous (master). Inspect the supplied source excerpts. Do not modify code. Publish every verified finding to the shared coordination feed using kind=finding. Include severity, file and line, evidence/reproduction, expected vs actual behavior, confidence, and recommended fix owner. Mark uncertain issues as suspected, not confirmed. If no defect is found, report reviewed files and checks that could not be run.";
+    const description = scope + "\n\nTarget website: " + BETTING_SITE_URL + "\nTarget repository: https://github.com/jkwatkins/betting-agency (main). Use the dedicated Playwright browser-test track and the live site where browser access is available; inspect the relevant app source and test output. Do not claim a live visit or browser test unless it actually ran. Publish every verified finding to the shared coordination feed using kind=finding. Include severity, exact URL/route, device/browser, file and line, evidence/reproduction, expected vs actual behavior, confidence, and recommended fix owner. Mark uncertain issues as suspected, not confirmed. If blocked, name the exact missing capability and report what was still checked.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
     await event('task.created', 'Scheduled Operations Room bug audit: ' + title, 'OPS_COMMANDER', rows[0].id);
   }
