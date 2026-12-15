@@ -93,9 +93,19 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
 @media(max-width:600px){#threeRoom{height:55vh;min-height:340px}.camera-top{padding:12px}.camera-selectors{gap:5px}.camera-selectors button{padding:8px 9px;font-size:9px}}
 
 .knowledge-list{display:grid;gap:9px}.knowledge-item{background:#0d0b15;border:1px solid #2a2238;border-radius:11px;padding:10px}.knowledge-title{font-size:11px;font-weight:800;line-height:1.35}.knowledge-meta{font-size:9px;color:var(--muted);margin:4px 0}.knowledge-excerpt{font-size:10px;color:#d7d0e4;line-height:1.45}.knowledge-source{font-size:10px;color:var(--gold);text-decoration:none;display:inline-block;margin-top:6px}.knowledge-source:hover{text-decoration:underline}
+
+/* User-selectable seasonal theme */
+#season-theme-control{position:fixed;z-index:9999;right:14px;top:12px;display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--line,#49365d);border-radius:10px;background:rgba(20,13,30,.94);color:var(--text,#f5f0ff);font:11px system-ui;box-shadow:0 5px 22px #0005}
+#season-theme-control label{white-space:nowrap;color:inherit;font-size:10px}
+#season-theme-control select{background:#160f22;color:inherit;border:1px solid #655078;border-radius:7px;padding:6px 8px;font:inherit;max-width:130px}
+body.holiday-theme{--bg:#101b17;--panel:#172820;--panel2:#20382b;--line:#355844;--text:#f7f5eb;--muted:#b8cbbd;--gold:#e7c36b;--purple:#d65c69;--green:#76d6a0;background:radial-gradient(ellipse at 78% -8%,#5b2430 0,transparent 38%),radial-gradient(ellipse at 8% 5%,#244d39 0,transparent 40%),var(--bg)!important;color:var(--text)}
+body.holiday-theme .panel,body.holiday-theme .item,body.holiday-theme .stats article,body.holiday-theme .game-card{background:linear-gradient(145deg,#1b3025,#14231c);border-color:var(--line)}
+body.holiday-theme .primary{background:linear-gradient(135deg,#e7c36b,#d9a94b);color:#18251c}
+body.holiday-theme .ops-mark{background:linear-gradient(145deg,#d96b75,#8e3446)}
+body.holiday-theme:before{content:"✦  ❄  ✧       ❄        ✦";position:fixed;inset:0 0 auto;z-index:0;pointer-events:none;text-align:center;color:#e8f4ed;opacity:.12;font-size:26px;letter-spacing:2.4em;white-space:nowrap}
 </style>
 </head>
-<body>
+<body><div id="season-theme-control"><label for="season-theme-select">Room theme</label><select id="season-theme-select" aria-label="Choose appearance"><option value="classic">Original</option><option value="christmas">Christmas</option></select></div>
 <header>
  <div class="brand"><div class="mark">O</div><div><h1>OPERATIONS ROOM</h1><div class="sub">ONE COMMAND CENTER · ALL PROJECTS</div></div></div>
  <div class="connect"><input id="token" type="password" placeholder="Admin access token" autocomplete="off"><button id="connect">Connect</button><button id="lock" class="secondary hidden">Lock</button></div>
@@ -370,5 +380,5 @@ chooseCamera('OPERATIONS');resize();updateAgents();setInterval(updateAgents,5000
 renderer.setAnimationLoop(()=>{controls.update();for(const obj of agentObjects.values()){if(obj.working){const t=performance.now()*.008;obj.armL.rotation.z=-.75+Math.sin(t)*.13;obj.armR.rotation.z=.75-Math.cos(t)*.13;obj.avatar.position.y=Math.sin(t*1.4)*.015}else if(obj.error){obj.warning.rotation.y+=.008}}if(hasSize)renderer.render(scene,camera)});
 </script>
 
-</body>
+<script>(function(){const key="operations-room-theme";const control=document.getElementById('season-theme-select');if(!control)return;function apply(value){document.body.classList.toggle('holiday-theme',value==='christmas');control.value=value;try{localStorage.setItem(key,value)}catch(e){}}let saved='classic';try{saved=localStorage.getItem(key)||'classic'}catch(e){}apply(saved);control.addEventListener('change',()=>apply(control.value));})();</script></body>
 </html>
