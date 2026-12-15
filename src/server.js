@@ -400,6 +400,18 @@ app.post('/api/agents/:agentId/knowledge', requireAgent, asyncRoute(async (req, 
   res.status(201).json({ knowledge: rows[0] });
 }));
 
+app.get('/api/knowledge', requireAdmin, asyncRoute(async (_req, res) => {
+  const [count, entries] = await Promise.all([
+    pool.query('SELECT COUNT(*)::int AS total FROM knowledge'),
+    pool.query(`
+      SELECT id,title,content,source_url AS "sourceUrl",source_title AS "sourceTitle",
+        tags,confidence,created_by AS "createdBy",created_at AS "createdAt"
+      FROM knowledge ORDER BY created_at DESC LIMIT 12
+    `)
+  ]);
+  res.json({ total: count.rows[0].total, entries: entries.rows });
+}));
+
 app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
   const title = String(req.body.title || '').trim();
   if (!title) return res.status(400).json({ error: 'title is required' });
