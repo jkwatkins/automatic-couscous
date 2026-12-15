@@ -238,12 +238,19 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
 }));
 
 app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
-  const { rows } = await pool.query('SELECT a.id, a.agency, a.role, a.description, CASE
+  const { rows } = await pool.query(`
+    SELECT a.id, a.agency, a.role, a.description,
+      CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         ELSE 'standby'
-      END AS status, a.last_heartbeat, a.current_task_id, a.last_error, t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id ORDER BY a.agency, a.role');
+      END AS status,
+      a.last_heartbeat, a.current_task_id, a.last_error,
+      t.title AS current_task_title, t.status AS current_task_status, t.progress AS current_task_progress
+    FROM agents a LEFT JOIN tasks t ON t.id=a.current_task_id
+    ORDER BY a.agency, a.role
+  `);
   res.json({ agents: rows });
 }));
 
