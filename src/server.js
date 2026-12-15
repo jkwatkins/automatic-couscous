@@ -311,6 +311,34 @@ async function enqueueOperationsRoomFollowups() {
 }
 
 
+// Focused cross-team swarm: every Operations specialist audits the Betting agents' heartbeat path.
+const BETTING_HEARTBEAT_SWARM_JOBS = [
+  ...OPS_ROOM_WORK_JOBS.map(([agentId, , scope]) => [agentId, "Betting heartbeat swarm: " + agentId, scope]),
+  ...BUG_AUDIT_JOBS.map(([agentId, , scope]) => [agentId, "Betting heartbeat swarm: " + agentId, scope])
+];
+
+async function enqueueBettingHeartbeatSwarmTasks() {
+  let created = 0;
+  for (const [agentId, title, roleScope] of BETTING_HEARTBEAT_SWARM_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const recent = await pool.query(
+      "SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1",
+      [agentId, title]
+    );
+    if (recent.rows.length) continue;
+    const description = roleScope +
+      "\\n\\nMEGA-SWARM OBJECTIVE: Diagnose and repair the Betting Agency agents' live heartbeat reporting into the Agency Operations Room. Trace the full lifecycle across jkwatkins/automatic-couscous (master) and jkwatkins/betting-agency (main): supervisor start, task claim, immediate heartbeat, long-running work, progress, completion/failure, public status payload, and BETTING 3D camera rendering. The key acceptance rule is that an agent must appear WORKING promptly after its task is claimed and remain WORKING while it is genuinely processing, including slow source collection, queued model inference, retries, and long API calls; it must return to standby only after completion. Audit the current implementation and the new heartbeat ticker. Do not fake activity or weaken stale-heartbeat detection. Coordinate findings through the shared feed; do not edit files in this audit swarm. Provide exact file/line evidence, reproduction, severity, and one recommended owner for any defect. Distinguish verified runtime evidence from source-only analysis.";
+    const { rows } = await pool.query(
+      "INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id",
+      [title, description, agentId]
+    );
+    await event('task.created', 'Started Betting heartbeat mega-swarm: ' + title, 'OPS_COMMANDER', rows[0].id);
+    created++;
+  }
+  if (created) console.log('Betting heartbeat mega-swarm queued ' + created + ' Operations specialist task(s).');
+}
+
+
 function asyncRoute(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -651,10 +679,12 @@ app.use((err, _req, res, _next) => {
       enqueueOperationsRoomTasks().catch(err => console.error('Initial Operations Room scheduling failed:', err.message));
       enqueueOperationsRoomFollowups().catch(err => console.error('Initial Operations Room follow-up scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
+      enqueueBettingHeartbeatSwarmTasks().catch(err => console.error('Initial Betting heartbeat mega-swarm scheduling failed:', err.message));
       enqueueKnowledgeHarvestTasks().catch(err => console.error('Initial knowledge scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       setInterval(() => enqueueOperationsRoomTasks().catch(err => console.error('Operations Room scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 15 * 60 * 1000).unref();
+      setInterval(() => enqueueBettingHeartbeatSwarmTasks().catch(err => console.error('Betting heartbeat mega-swarm scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueKnowledgeHarvestTasks().catch(err => console.error('Knowledge scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       if (process.env.ENABLE_AGENT_WORKERS === 'true') {
         const { spawn } = require('child_process');
