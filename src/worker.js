@@ -94,6 +94,8 @@ async function runAgent(agentId, token, config = {}) {
   async function execute(task) {
     const auditSource = await collectBugAuditContext(agentId);
     const coordination = await bridge('/api/agents/' + agentId + '/coordination?taskId=' + encodeURIComponent(task.id), {}, 'GET').catch(() => ({ activeTasks: [], events: [] }));
+    // Claim already committed the working state and start event before this execution begins.
+    await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: task.id });
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' is the sole owner working on: ' + task.title });
     await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 10 });
     console.log(agentId + ' started task ' + task.id + ': ' + task.title);
