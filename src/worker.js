@@ -4,6 +4,10 @@
 const AI_MAX_CONCURRENCY = 1;
 let aiActiveRequests = 0;
 const aiRequestQueue = [];
+let aiQuotaBlockedUntil = 0;
+function quotaPauseMessage() {
+  return 'Cloudflare Workers AI daily free allocation is exhausted; agent inference is paused until ' + new Date(aiQuotaBlockedUntil).toISOString() + '.';
+}
 async function acquireAiSlot() {
   if (aiActiveRequests < AI_MAX_CONCURRENCY) {
     aiActiveRequests++;
@@ -202,6 +206,7 @@ async function runAgent(agentId, token, config = {}) {
     for (let attempt = 0; attempt < 5; attempt++) {
       await acquireAiSlot();
       try {
+        if (Date.now() < aiQuotaBlockedUntil) throw new Error(quotaPauseMessage());
         providerResponse = await fetch(apiBaseUrl + '/chat/completions', {
           method: 'POST',
           headers,
@@ -222,6 +227,10 @@ async function runAgent(agentId, token, config = {}) {
       const rawCode = payload.error?.code ?? (Array.isArray(payload.errors) ? payload.errors[0]?.code : null) ?? payload.code ?? null;
       const providerCode = rawCode === null ? '' : String(rawCode);
       const dailyAllocationExhausted = providerResponse.status === 429 && (['3036','4006'].includes(providerCode) || /daily free allocation|used up.*free allocation/i.test(String(detail)));
+      if (dailyAllocationExhausted) {
+        const now = new Date();
+        aiQuotaBlockedUntil = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+      }
       const retryable = !dailyAllocationExhausted && (providerResponse.status === 408 || providerResponse.status === 429 || providerResponse.status >= 500);
       if (!retryable || attempt === 4) {
         const code = providerCode ? ' (code ' + providerCode + ')' : '';
@@ -289,6 +298,10 @@ async function runAgent(agentId, token, config = {}) {
       if (Date.now() - lastHeartbeat >= 25000) {
         await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: currentTaskId });
         lastHeartbeat = Date.now();
+      }
+      if (Date.now() < aiQuotaBlockedUntil) {
+        await wait(12000);
+        continue;
       }
       const claimed = await bridge('/api/agents/' + agentId + '/tasks/claim', {});
       if (claimed.task) {
