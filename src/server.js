@@ -383,11 +383,11 @@ app.post('/api/agents/:agentId/coordination', requireAgent, asyncRoute(async (re
   await event('coordination.' + kind, message, req.agentId, taskId, { kind });
   if (kind === 'finding' && req.agentId.startsWith('OPS_BUG_HUNTER_')) {
     const fixOwners = {
-      OPS_BUG_HUNTER_FRONTEND: 'FRONTEND',
-      OPS_BUG_HUNTER_BACKEND: 'BACKEND',
-      OPS_BUG_HUNTER_INTEGRATION: 'CONNECTOR',
-      OPS_BUG_HUNTER_SECURITY: 'SECURITY',
-      OPS_BUG_HUNTER_REGRESSION: 'QA_BREAKER'
+      OPS_BUG_HUNTER_FRONTEND: 'BETTING_FRONTEND_ENGINEER',
+      OPS_BUG_HUNTER_BACKEND: 'BETTING_BACKEND_ENGINEER',
+      OPS_BUG_HUNTER_INTEGRATION: 'BETTING_DATA_ENGINEER',
+      OPS_BUG_HUNTER_SECURITY: 'BETTING_SECURITY_PRIVACY_ENGINEER',
+      OPS_BUG_HUNTER_REGRESSION: 'BETTING_QA_ACCESSIBILITY_ENGINEER'
     };
     const assignedTo = fixOwners[req.agentId];
     const title = ('Investigate bug: ' + message).slice(0, 190);
