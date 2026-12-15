@@ -96,6 +96,12 @@ function requireAdmin(req, res, next) {
   if (!safeEqual(bearer(req), ADMIN_TOKEN)) return res.status(401).json({ error: 'Unauthorized' });
   next();
 }
+function requireChatTask(req, res, next) {
+  const configured = process.env.CHATGPT_TASK_TOKEN || '';
+  if (!safeEqual(bearer(req), configured)) return res.status(401).json({ error: 'Unauthorized integration' });
+  next();
+}
+
 function requireAgent(req, res, next) {
   const id = String(req.params.agentId || req.body.agentId || '');
   const expected = AGENT_TOKENS[id];
@@ -410,6 +416,23 @@ app.get('/api/knowledge', requireAdmin, asyncRoute(async (_req, res) => {
     `)
   ]);
   res.json({ total: count.rows[0].total, entries: entries.rows });
+}));
+
+
+// Dedicated server-to-server intake for ChatGPT task submissions.
+// Uses its own secret; ADMIN_TOKEN is never exposed to an external caller.
+app.post('/api/integrations/chat/tasks', requireChatTask, asyncRoute(async (req, res) => {
+  const title = String(req.body.title || '').trim().slice(0, 240);
+  const description = String(req.body.description || '').trim().slice(0, 12000);
+  const assignedTo = req.body.assignedTo ? String(req.body.assignedTo).trim() : null;
+  if (!title) return res.status(400).json({ error: 'title is required' });
+  if (assignedTo && !ROLES.some(([id]) => id === assignedTo)) return res.status(400).json({ error: 'Unknown agent role' });
+  const { rows } = await pool.query(
+    'INSERT INTO tasks(title, description, assigned_to) VALUES($1,$2,$3) RETURNING id,title,description,assigned_to,status,progress,created_at',
+    [title, description, assignedTo]
+  );
+  await event('task.created', 'ChatGPT integration submitted task: ' + title, null, rows[0].id, { source: 'chatgpt-integration' });
+  res.status(201).json({ task: rows[0], accepted: true });
 }));
 
 app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
