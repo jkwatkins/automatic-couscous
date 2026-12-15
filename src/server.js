@@ -310,7 +310,7 @@ async function enqueueOperationsRoomFollowups() {
     if (!AGENT_TOKENS[agentId]) continue;
     const active = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND status IN ('queued','running') LIMIT 1", [agentId]);
     if (active.rows.length) continue;
-    const recent = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1", [agentId, title]);
+    const recent = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND (status IN ('queued','running') OR ((status='completed' OR status='failed') AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId, title]);
     if (recent.rows.length) continue;
     const description = scope + "\n\nThis is a second-pass recovery task for the Agency Operations Room. Inspect current source excerpts and runtime evidence. Publish findings to the shared coordination feed. Do not modify code or expose credentials. State clearly whether the task was actually executed against the live deployment or only reviewed from source.";
     const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
@@ -367,6 +367,28 @@ async function enqueueBettingBridgeAuditTasks() {
     created++;
   }
   if (created) console.log('Betting bridge debugger swarm queued ' + created + ' focused audit task(s).');
+}
+
+// Competitor-review research assignments use existing authenticated Betting specialists; no fake identities or extra paid services.
+const BETTING_COMPETITOR_REVIEW_JOBS = [
+  ["BETTING_HATTER", "Coordinate betting AI competitor review", "Coordinate a five-agent review of competing sports-betting research products. Ensure each specialist uses distinct evidence, source URLs, publication dates, and a consistent comparison framework. Consolidate verified findings, unknowns, and product opportunities for Betting Agency."],
+  ["BETTING_PRODUCT_ARCHITECT", "Benchmark competitor betting AI features", "Research public feature documentation for competing sports-betting AI products. Compare live/upcoming game discovery, player-prop breadth, odds/book coverage, injury/news context, evidence explanations, saved picks, mobile UX, and transparency. Record direct source URLs and dates; distinguish advertised features from independently verified behavior."],
+  ["BETTING_NEWS_SOURCE_CHECKER", "Analyze competitor betting AI user reviews", "Research public user reviews and community discussions about competing betting AI products. Summarize recurring positive and negative themes, review dates, sample limitations, possible incentives, and source credibility. Prefer original review pages and Reddit discussions; do not present anecdotes as verified product facts."],
+  ["BETTING_CONTRARIAN_REVIEWER", "Find competitor betting AI failure patterns", "Independently investigate critical reviews and complaints about competing betting AI products: stale odds, missing props, inaccurate injury data, opaque reasoning, subscription traps, poor support, and misleading performance claims. Verify each theme with multiple independent sources where possible and include counterevidence."],
+  ["BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST", "Build evidence-backed betting AI competitor matrix", "Produce a source-backed comparison matrix of competing betting AI products using the other specialist findings. Compare pricing, sports/markets, prop depth, data freshness, research evidence, user sentiment, transparency, reliability, and limitations. Mark unavailable facts unknown; recommend only improvements supported by evidence."]
+];
+async function enqueueBettingCompetitorReviewTasks() {
+  let created = 0;
+  for (const [agentId, title, scope] of BETTING_COMPETITOR_REVIEW_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const recent = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND (status IN ('queued','running') OR ((status='completed' OR status='failed') AND created_at > NOW() - INTERVAL '6 hours')) LIMIT 1", [agentId, title]);
+    if (recent.rows.length) continue;
+    const description = scope + "\\n\\nResearch public competitors using direct product pages, independent review platforms, and community discussions. Use search results as leads, open and verify important sources, record exact URLs and dates, summarize rather than copy reviews, and separate marketing claims from verified capabilities. Do not invent ratings, prices, feature availability, or user sentiment. Save durable evidence-backed findings to the shared knowledge hub and publish a concise coordination finding when the research is complete.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Queued Betting AI competitor review: ' + title, 'BETTING_HATTER', rows[0].id);
+    created++;
+  }
+  if (created) console.log('Betting AI competitor-review swarm queued ' + created + ' specialist task(s).');
 }
 
 function asyncRoute(fn) {
@@ -766,12 +788,15 @@ app.use((err, _req, res, _next) => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
       enqueueBettingBridgeAuditTasks().catch(err => console.error('Initial Betting bridge debugger scheduling failed:', err.message));
+      enqueueBettingCompetitorReviewTasks().catch(err => console.error('Initial Betting competitor-review scheduling failed:', err.message));
       enqueueOperationsRoomTasks().catch(err => console.error('Initial Operations Room scheduling failed:', err.message));
       enqueueOperationsRoomFollowups().catch(err => console.error('Initial Operations Room follow-up scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
       enqueueBettingHeartbeatSwarmTasks().catch(err => console.error('Initial Betting heartbeat mega-swarm scheduling failed:', err.message));
       enqueueKnowledgeHarvestTasks().catch(err => console.error('Initial knowledge scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
+      setInterval(() => enqueueBettingBridgeAuditTasks().catch(err => console.error('Betting bridge debugger scheduling failed:', err.message)), 60 * 60 * 1000).unref();
+      setInterval(() => enqueueBettingCompetitorReviewTasks().catch(err => console.error('Betting competitor-review scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       setInterval(() => enqueueOperationsRoomTasks().catch(err => console.error('Operations Room scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 15 * 60 * 1000).unref();
       setInterval(() => enqueueBettingHeartbeatSwarmTasks().catch(err => console.error('Betting heartbeat mega-swarm scheduling failed:', err.message)), 15 * 60 * 1000).unref();
