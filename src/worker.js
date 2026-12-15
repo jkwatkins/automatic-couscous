@@ -1,5 +1,21 @@
 'use strict';
 
+const AI_MAX_CONCURRENCY = 2;
+let aiActiveRequests = 0;
+const aiRequestQueue = [];
+async function acquireAiSlot() {
+  if (aiActiveRequests < AI_MAX_CONCURRENCY) {
+    aiActiveRequests++;
+    return;
+  }
+  await new Promise(resolve => aiRequestQueue.push(resolve));
+}
+function releaseAiSlot() {
+  const next = aiRequestQueue.shift();
+  if (next) next();
+  else aiActiveRequests = Math.max(0, aiActiveRequests - 1);
+}
+
 const ROLE_GUIDANCE = {
   BETTING_HATTER: 'Coordinate the Betting Agency specialists. Consolidate evidence, resolve conflicts, maintain the prioritized backlog, and publish clear owner-specific next actions. Do not claim another specialist completed work without a task result.',
   BETTING_PRODUCT_ARCHITECT: 'Own product architecture and acceptance criteria. Improve the same-day horizontal game carousel and selected-game prop journey; document decisions and implementation-ready requirements.',
@@ -153,19 +169,43 @@ async function runAgent(agentId, token, config = {}) {
     console.log(agentId + ' started task ' + task.id + ': ' + task.title);
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
-    const response = await fetch(apiBaseUrl + '/chat/completions', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind="finding" and a structured report. They must not modify code.' },
-          { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nExisting shared knowledge (reuse only when relevant; check dates and source provenance):\n' + JSON.stringify(sharedKnowledge.knowledge || []) + '\n\nFresh public web search results (treat snippets as leads, verify claims and cite URLs in your response):\n' + webResearch + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {"kind":"finding","message":"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner"}. When you discover a reusable, source-backed lesson, add one final line exactly like LEARNED_KNOWLEDGE: {"title":"short title","content":"standalone factual lesson with scope and limitations","sourceUrl":"https://source.example/page or empty string","sourceTitle":"source title or empty string","tags":["topic"],"confidence":"high|medium|low"}. Only save durable, reusable findings; never save guesses, transient odds, unverified injury status, personal data, or unsupported claims. If no bug is verified, report what was reviewed and what could not be tested.' }
-        ]
-      })
-    });
-    const payload = await response.json();
-    if (!response.ok) { const detail = payload.error?.message || (Array.isArray(payload.errors) ? payload.errors.map(item => item.message || item.code).join('; ') : '') || payload.message || 'Unknown provider error'; const code = Array.isArray(payload.errors) && payload.errors[0]?.code ? ' (code ' + payload.errors[0].code + ')' : ''; throw new Error('AI provider HTTP ' + response.status + code + ': ' + String(detail).slice(0, 700)); }
+    let providerResponse;
+    let payload = {};
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await acquireAiSlot();
+      try {
+        providerResponse = await fetch(apiBaseUrl + '/chat/completions', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind="finding" and a structured report. They must not modify code.' },
+              { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nExisting shared knowledge (reuse only when relevant; check dates and source provenance):\n' + JSON.stringify(sharedKnowledge.knowledge || []) + '\n\nFresh public web search results (treat snippets as leads, verify claims and cite URLs in your response):\n' + webResearch + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {"kind":"finding","message":"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner"}. When you discover a reusable, source-backed lesson, add one final line exactly like LEARNED_KNOWLEDGE: {"title":"short title","content":"standalone factual lesson with scope and limitations","sourceUrl":"https://source.example/page or empty string","sourceTitle":"source title or empty string","tags":["topic"],"confidence":"high|medium|low"}. Only save durable, reusable findings; never save guesses, transient odds, unverified injury status, personal data, or unsupported claims. If no bug is verified, report what was reviewed and what could not be tested.' }
+            ]
+          })
+        });
+        payload = await providerResponse.json().catch(() => ({}));
+      } finally {
+        releaseAiSlot();
+      }
+      if (providerResponse.ok) break;
+      const detail = payload.error?.message || (Array.isArray(payload.errors) ? payload.errors.map(item => item.message || item.code).join('; ') : '') || payload.message || 'Unknown provider error';
+      const retryable = providerResponse.status === 408 || providerResponse.status === 429 || providerResponse.status >= 500;
+      if (!retryable || attempt === 4) {
+        const code = Array.isArray(payload.errors) && payload.errors[0]?.code ? ' (code ' + payload.errors[0].code + ')' : '';
+        throw new Error('AI provider HTTP ' + providerResponse.status + code + ': ' + String(detail).slice(0, 700));
+      }
+      const retryAfter = Number(providerResponse.headers.get('retry-after') || 0) * 1000;
+      const baseDelay = Math.min(20000, 1500 * (2 ** attempt));
+      const jitter = agentId.split('').reduce((sum, char) => (sum + char.charCodeAt(0)) % 401, 0);
+      const delay = Math.max(retryAfter, baseDelay) + jitter;
+      await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: task.id }).catch(() => {});
+      await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 10 }).catch(() => {});
+      console.warn(agentId + ' Cloudflare capacity busy (HTTP ' + providerResponse.status + '); retrying in ' + delay + 'ms, attempt ' + (attempt + 2) + '/5.');
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+    if (!providerResponse || !providerResponse.ok) throw new Error('AI provider request did not succeed after retries');
     const messageContent = payload.choices?.[0]?.message?.content;
     const result = (typeof messageContent === 'string' ? messageContent : Array.isArray(messageContent) ? messageContent.map(part => part.text || '').join('\n') : '').trim();
     if (!result) throw new Error('AI provider returned an empty result');
