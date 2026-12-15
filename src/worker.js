@@ -53,7 +53,7 @@ async function runAgent(agentId, token, config = {}) {
     if (!response.ok) throw new Error(payload.error?.message || ('OpenAI HTTP ' + response.status));
     const result = (payload.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n').trim();
     if (!result) throw new Error('OpenAI returned an empty result');
-    const actionLine = result.match(/COORDINATION_ACTION:\\s*(\\{[^\\n]+\\})/);
+    const actionLine = result.match(/COORDINATION_ACTION:\s*(\{[^\n]+\})/);
     if (actionLine) {
       try {
         const action = JSON.parse(actionLine[1]);
