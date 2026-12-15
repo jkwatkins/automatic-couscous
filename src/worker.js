@@ -221,7 +221,7 @@ async function runAgent(agentId, token, config = {}) {
       const detail = payload.error?.message || (Array.isArray(payload.errors) ? payload.errors.map(item => item.message || item.code).join('; ') : '') || payload.message || 'Unknown provider error';
       const rawCode = payload.error?.code ?? (Array.isArray(payload.errors) ? payload.errors[0]?.code : null) ?? payload.code ?? null;
       const providerCode = rawCode === null ? '' : String(rawCode);
-      const dailyAllocationExhausted = providerResponse.status === 429 && providerCode === '3036';
+      const dailyAllocationExhausted = providerResponse.status === 429 && (['3036','4006'].includes(providerCode) || /daily free allocation|used up.*free allocation/i.test(String(detail)));
       const retryable = !dailyAllocationExhausted && (providerResponse.status === 408 || providerResponse.status === 429 || providerResponse.status >= 500);
       if (!retryable || attempt === 4) {
         const code = providerCode ? ' (code ' + providerCode + ')' : '';
