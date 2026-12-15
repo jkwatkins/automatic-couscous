@@ -186,12 +186,15 @@ app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
 
 app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    "UPDATE agents SET status='online', last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id",
+    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status='online', last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
     [req.agentId, req.body.taskId || null]
   );
   if (!rows.length) return res.status(404).json({ error: 'Agent role not registered' });
-  await event('agent.heartbeat', `${req.agentId} heartbeat received`, req.agentId, req.body.taskId || null);
-  res.json({ agent: rows[0] });
+  if (rows[0].previous_status !== 'online') {
+    await event('agent.online', `${req.agentId} came online`, req.agentId, req.body.taskId || null);
+  }
+  const { previous_status, ...agent } = rows[0];
+  res.json({ agent });
 }));
 
 app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req, res) => {
