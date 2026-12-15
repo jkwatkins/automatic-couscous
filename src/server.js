@@ -510,30 +510,45 @@ app.post('/api/tasks/:id/fail', requireAdmin, asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
-  if (!process.env.OPENAI_API_KEY) return res.status(503).json({ error: 'OPENAI_API_KEY is not configured on the server' });
+  const commanderApiKey = process.env.AGENT_API_KEY || process.env.OPENAI_API_KEY || '';
+  const commanderApiBaseUrl = (process.env.AGENT_API_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
   const commanderModel = process.env.COMMANDER_MODEL || process.env.AGENT_MODEL;
+  if (!commanderApiKey) return res.status(503).json({ error: 'AGENT_API_KEY is not configured on the server' });
   if (!commanderModel) return res.status(503).json({ error: 'COMMANDER_MODEL or AGENT_MODEL is not configured on the server' });
   const task = String(req.body.task || '').trim();
   if (!task) return res.status(400).json({ error: 'task is required' });
   const swarm = req.body.mode === 'swarm' || req.body.swarm === true;
   const active = await pool.query("SELECT title, description, assigned_to, status FROM tasks WHERE status IN ('queued','running') ORDER BY updated_at DESC LIMIT 50");
   const activeWork = active.rows.map(item => ({ title: item.title, description: item.description, owner: item.assigned_to, status: item.status }));
-  const response = await fetch('https://api.openai.com/v1/responses', {
+  const response = await fetch(commanderApiBaseUrl + '/chat/completions', {
     method: 'POST',
-    headers: { 'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { 'Authorization': 'Bearer ' + commanderApiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: commanderModel,
-      input: [
-        { role: 'system', content: `You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Default mode is INDEPENDENT: create exactly ONE task and assign exactly ONE best-fit specialist. Never fan out or assign duplicate fixes unless the user explicitly invokes SWARM. In SWARM mode only, create multiple distinct, non-overlapping work packages with one owner each. Before assigning, inspect existing active work and reuse its owner rather than creating a duplicate task for the same issue. Task ownership is exclusive. Agents communicate findings, blockers, overlap, and help requests through the shared coordination feed. If another agent owns an issue, do not start a competing fix; report it to the owner. The owner may request help while retaining ownership. Preserve Betting Agency evidence standards and HOUSEHUSTLE governance. Existing active work: ${JSON.stringify(activeWork)}. Requested mode: ${swarm ? 'SWARM (multiple coordinated agents permitted)' : 'INDEPENDENT (exactly one specialist)'}. Available specialists: ${ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ')}. Return JSON only with a tasks array; each task has title, description, assignedTo. Do not include duplicate or overlapping tasks.` },
+      messages: [
+        { role: 'system', content: 'You are OPS_COMMANDER for a shared command center serving OPERATIONS, BETTING, and HOUSEHUSTLE. Default mode is INDEPENDENT: create exactly ONE task and assign exactly ONE best-fit specialist. Never fan out or assign duplicate fixes unless the user explicitly invokes SWARM. In SWARM mode only, create multiple distinct, non-overlapping work packages with one owner each. Before assigning, inspect existing active work and reuse its owner rather than creating a duplicate task for the same issue. Task ownership is exclusive. Agents communicate findings, blockers, overlap, and help requests through the shared coordination feed. If another agent owns an issue, do not start a competing fix; report it to the owner. The owner may request help while retaining ownership. Preserve Betting Agency evidence standards and HOUSEHUSTLE governance. Existing active work: ' + JSON.stringify(activeWork) + '. Requested mode: ' + (swarm ? 'SWARM (multiple coordinated agents permitted)' : 'INDEPENDENT (exactly one specialist)') + '. Available specialists: ' + ROLES.map(([id,agency,role])=>id+' ('+agency+': '+role+')').join('; ') + '. Return JSON only with a tasks array; each task has title, description, assignedTo. Do not include duplicate or overlapping tasks.' },
         { role: 'user', content: task }
       ]
     })
   });
-  const payload = await response.json();
-  if (!response.ok) return res.status(502).json({ error: 'OpenAI request failed', status: response.status, detail: payload.error?.message || 'Unknown upstream error' });
-  const output = (payload.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n');
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = payload.error?.message || (Array.isArray(payload.errors) ? payload.errors.map(item => item.message || item.code).join('; ') : '') || 'Unknown provider error';
+    return res.status(502).json({ error: 'AI provider request failed', status: response.status, detail: String(detail).slice(0, 700) });
+  }
+  const rawOutput = payload.choices?.[0]?.message?.content;
+  const output = (typeof rawOutput === 'string' ? rawOutput : Array.isArray(rawOutput) ? rawOutput.map(part => part.text || '').join('\n') : '').trim();
+  const fenced = output.match(/^\s*\x60{3}(?:json)?\s*([\s\S]*?)\x60{3}/i);
+  const candidate = fenced ? fenced[1] : output;
+  const jsonStart = candidate.indexOf('{');
+  const jsonEnd = candidate.lastIndexOf('}');
   let plan;
-  try { plan = JSON.parse(output); } catch { return res.status(502).json({ error: 'Commander returned invalid JSON', output }); }
+  try {
+    if (jsonStart < 0 || jsonEnd <= jsonStart) throw new Error('No JSON object found');
+    plan = JSON.parse(candidate.slice(jsonStart, jsonEnd + 1));
+  } catch {
+    return res.status(502).json({ error: 'Commander returned invalid JSON', output: output.slice(0, 2000) });
+  }
   if (!Array.isArray(plan.tasks)) return res.status(502).json({ error: 'Commander response did not include tasks' });
   const created = [];
   for (const item of plan.tasks.slice(0, swarm ? 20 : 1)) {
@@ -541,11 +556,10 @@ app.post('/api/commander/plan', requireAdmin, asyncRoute(async (req, res) => {
     const result = await pool.query('INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING *',
       [String(item.title || 'Untitled task').slice(0,200), String(item.description || '').slice(0,5000), item.assignedTo]);
     created.push(result.rows[0]);
-    await event('task.created', `Commander assigned: ${result.rows[0].title}`, 'COMMANDER', result.rows[0].id);
+    await event('task.created', 'Commander assigned: ' + result.rows[0].title, 'COMMANDER', result.rows[0].id);
   }
   res.status(201).json({ tasks: created });
 }));
-
 app.use((err, _req, res, _next) => {
   // Do not log request headers or credentials.
   console.error('Request failed:', err.message);
