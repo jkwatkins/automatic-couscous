@@ -158,7 +158,7 @@ async function runAgent(agentId, token, config = {}) {
       })
     });
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error?.message || ('AI provider HTTP ' + response.status));
+    if (!response.ok) { const detail = payload.error?.message || (Array.isArray(payload.errors) ? payload.errors.map(item => item.message || item.code).join('; ') : '') || payload.message || 'Unknown provider error'; const code = Array.isArray(payload.errors) && payload.errors[0]?.code ? ' (code ' + payload.errors[0].code + ')' : ''; throw new Error('AI provider HTTP ' + response.status + code + ': ' + String(detail).slice(0, 700)); }
     const messageContent = payload.choices?.[0]?.message?.content;
     const result = (typeof messageContent === 'string' ? messageContent : Array.isArray(messageContent) ? messageContent.map(part => part.text || '').join('\n') : '').trim();
     if (!result) throw new Error('AI provider returned an empty result');
