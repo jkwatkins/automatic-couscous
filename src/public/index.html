@@ -133,9 +133,9 @@ main{max-width:1440px;margin:auto;padding:24px 20px 60px;display:grid;gap:18px}.
   <section class="panel"><div class="panel-head"><h3>Live activity</h3><span class="sub">Authenticated bridge events</span></div><div id="events" class="event-list"><div class="empty">Connect to load activity.</div></div></section>
  </div>
 
- <section id="cameraView" aria-label="3D multi-camera operations room"><div class="camera-shell"><div class="camera-top"><div><h3 id="cameraTitle">BETTING AGENCY · ROOM CAMERA</h3><p id="cameraSubtitle">Live 3D view · drag to orbit · scroll or pinch to zoom</p></div><div class="camera-key"><span><i style="background:#35efa2;box-shadow:0 0 8px #35efa2"></i>Working</span><span><i style="background:#f0bd62"></i>Standing by</span><span><i style="background:#ff526e"></i>Error</span></div></div><div class="camera-selectors" role="group" aria-label="Room cameras"><button data-camera="BETTING" class="active">CAM 01 · BETTING</button><button data-camera="HOUSEHUSTLE">CAM 02 · HOUSEHUSTLE</button><button data-camera="OPERATIONS">CAM 03 · OPERATIONS</button><button data-camera="BLANK">CAM 04 · RESERVED</button></div><canvas id="threeRoom" aria-label="Interactive 3D agent room. Drag to look around."></canvas><div class="camera-bottom"><span id="cameraCount">Connecting to bridge…</span><span>Drag: look around · Pinch/scroll: zoom · Tap a workstation: inspect agent</span></div><div id="cameraDetail" class="camera-detail">Select an agent workstation to inspect its live status and assigned task.</div></div></section>
  <div class="foot">Statuses come from authenticated bridge heartbeats. A registered identity is not proof that an external ChatGPT workstream is connected.</div>
  </div>
+ <section id="cameraView" aria-label="3D multi-camera operations room"><div class="camera-shell"><div class="camera-top"><div><h3 id="cameraTitle">BETTING AGENCY · ROOM CAMERA</h3><p id="cameraSubtitle">Live 3D view · drag to orbit · scroll or pinch to zoom</p></div><div class="camera-key"><span><i style="background:#35efa2;box-shadow:0 0 8px #35efa2"></i>Working</span><span><i style="background:#f0bd62"></i>Standing by</span><span><i style="background:#ff526e"></i>Error</span></div></div><div class="camera-selectors" role="group" aria-label="Room cameras"><button data-camera="BETTING" class="active">CAM 01 · BETTING</button><button data-camera="HOUSEHUSTLE">CAM 02 · HOUSEHUSTLE</button><button data-camera="OPERATIONS">CAM 03 · OPERATIONS</button><button data-camera="BLANK">CAM 04 · RESERVED</button></div><canvas id="threeRoom" aria-label="Interactive 3D agent room. Drag to look around."></canvas><div class="camera-bottom"><span id="cameraCount">Connecting to bridge…</span><span>Drag: look around · Pinch/scroll: zoom · Tap a workstation: inspect agent</span></div><div id="cameraDetail" class="camera-detail">Select an agent workstation to inspect its live status and assigned task.</div></div></section>
  <section id="roomView" aria-label="3D Operations Room"><div class="room-heading"><div><h3>Agent Workstations</h3><p>Each desk reflects the agent’s actual bridge status and assigned task.</p></div><div class="room-legend"><span>🟢 Working</span><span>🟡 Standing by</span><span>🔴 Error</span></div></div><div id="roomGrid" class="room-grid"><div class="empty">Connect to load workstations.</div></div><div id="roomDetails" class="room-details">Select an agent workstation to inspect its current activity.</div></section>
 </main>
 <script>
@@ -258,7 +258,13 @@ function makeDesk(agent,index,room,cols,spacingX,spacingZ,rows){
  const armR=mesh(new THREE.CapsuleGeometry(.105,.52,3,7),mats.skin,avatar,-.08,1.75,.52);armR.rotation.z=.75;armR.rotation.x=-.3;
  const legs=new THREE.Group();avatar.add(legs);
  for(const dx of [-.62,-.28]){const leg=mesh(new THREE.CapsuleGeometry(.12,.55,3,7),mats.chair,legs,-.45+dx,1.05,1.18);leg.rotation.x=Math.PI/2.9;}
- const away=new THREE.Group();root.add(away);away.visible=false;
+ const away=new THREE.Group();root.add(away);away.visible=true;
+ mesh(new THREE.CapsuleGeometry(.27,.62,4,8),mats.shirt[(index+2)%mats.shirt.length],away,1.48,.98,1.0);
+ mesh(new THREE.SphereGeometry(.22,16,12),mats.skin,away,1.48,1.78,1.0);
+ const standArmL=mesh(new THREE.CapsuleGeometry(.09,.48,3,7),mats.skin,away,1.13,1.04,1.0);standArmL.rotation.z=-.16;
+ const standArmR=mesh(new THREE.CapsuleGeometry(.09,.48,3,7),mats.skin,away,1.83,1.04,1.0);standArmR.rotation.z=.16;
+ const standLegL=mesh(new THREE.CapsuleGeometry(.105,.52,3,7),mats.chair,away,1.34,.36,1.0);
+ const standLegR=mesh(new THREE.CapsuleGeometry(.105,.52,3,7),mats.chair,away,1.62,.36,1.0);
  const warning=mesh(new THREE.OctahedronGeometry(.34),mats.error,root,.25,3.0,-.45);
  warning.visible=false;
  const name=labelSprite(agent.role||agent.id);name.position.set(0,3.25,.0);name.scale.set(2.8,.7,1);root.add(name);
@@ -272,7 +278,7 @@ function applyAgent(obj,a){
  const working=status==='working'&&a.current_task_status==='running'&&!!a.current_task_id;
  const error=status==='error'||status==='inactive'||status==='offline';
  obj.avatar.visible=working;
- obj.away.visible=false;
+ obj.away.visible=!working;
  obj.screen.material=working?mats.screenOn:mats.screenOff;
  obj.warning.visible=error;
  obj.halo.visible=working;
