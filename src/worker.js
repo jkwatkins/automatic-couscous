@@ -159,7 +159,7 @@ async function runAgent(agentId, token, config = {}) {
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind="finding" and a structured report. They must not modify code.' },
+          { role: 'system', content: 'You are the ' + agentId + ' specialist in the Agency Operations Room. ' + (ROLE_GUIDANCE[agentId] || 'Handle work appropriate to your registered specialist identity. Collaborate across projects, provide evidence-based findings, and clearly report blockers.') + (task.status === 'reviewing' ? ' REVIEW GATE: You are reviewing another agent\'s completed work. Independently verify the result and tests. End your response with exactly one decision line: REVIEW_DECISION: pass OR REVIEW_DECISION: fail. Use pass only when evidence shows no unresolved actionable defect. If failing, list concrete findings and reproduction evidence.' : '') + ' OPERATING RULES: every agent has independent responsibilities. This task has ONE owner: you. Do not duplicate another agent work or edit the same issue in parallel. Read the shared coordination context. If you detect overlap, report it instead of making a competing change. If you need help, retain ownership and end your response with: COORDINATION_ACTION: {"kind":"help","message":"specific help needed"}. You may also publish finding or handoff messages. Never claim another agent was notified unless the action is published. State uncertainties and provide actionable results. Dedicated bug hunters must not claim defects without source evidence; publish each finding to the shared coordination feed using kind="finding" and a structured report. They must not modify code.' },
           { role: 'user', content: 'Task: ' + task.title + '\n\nDescription: ' + task.description + '\n\nActive work and shared agent communications: ' + JSON.stringify(coordination) + '\n\nExisting shared knowledge (reuse only when relevant; check dates and source provenance):\n' + JSON.stringify(sharedKnowledge.knowledge || []) + '\n\nFresh public web search results (treat snippets as leads, verify claims and cite URLs in your response):\n' + webResearch + '\n\nAudit source excerpts:\n' + auditSource + '\n\nReturn findings, completed work, blockers, and next action. For every bug finding, end with a line exactly like COORDINATION_ACTION: {"kind":"finding","message":"SEVERITY | repo/path:line | evidence and reproduction | expected vs actual | confidence | recommended fix owner"}. When you discover a reusable, source-backed lesson, add one final line exactly like LEARNED_KNOWLEDGE: {"title":"short title","content":"standalone factual lesson with scope and limitations","sourceUrl":"https://source.example/page or empty string","sourceTitle":"source title or empty string","tags":["topic"],"confidence":"high|medium|low"}. Only save durable, reusable findings; never save guesses, transient odds, unverified injury status, personal data, or unsupported claims. If no bug is verified, report what was reviewed and what could not be tested.' }
         ]
       })
@@ -199,10 +199,23 @@ async function runAgent(agentId, token, config = {}) {
         console.error(agentId + ' coordination action could not be published:', error.message);
       }
     }
-    await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 90 });
-    await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/complete', { result: { text: result } });
-    await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' completed: ' + task.title });
-    console.log(agentId + ' completed task ' + task.id + ': ' + task.title);
+    if (task.status === 'reviewing') {
+      const decision = /REVIEW_DECISION:\\s*pass\\b/i.test(result) ? 'pass' : 'fail';
+      await bridge('/api/agents/' + agentId + '/reviews/' + task.id + '/decision', {
+        decision,
+        findings: decision === 'fail' ? result.slice(0, 1800) : null
+      });
+      await bridge('/api/agents/' + agentId + '/coordination', {
+        kind: 'status', taskId: task.id,
+        message: agentId + (decision === 'pass' ? ' approved' : ' returned for fixes') + ': ' + task.title
+      });
+      console.log(agentId + ' review ' + decision + ' for task ' + task.id);
+    } else {
+      await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/progress', { progress: 90 });
+      await bridge('/api/agents/' + agentId + '/tasks/' + task.id + '/complete', { result: { text: result } });
+      await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' submitted for review: ' + task.title });
+      console.log(agentId + ' submitted task ' + task.id + ' for review: ' + task.title);
+    }
   }
 
   console.log(agentId + ' worker loop started in shared supervisor.');
@@ -221,8 +234,13 @@ async function runAgent(agentId, token, config = {}) {
         console.log(agentId + ' claimed task ' + claimed.task.id + ': ' + claimed.task.title);
         try {
           await execute(claimed.task);
-          currentTaskId = null;
-          await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: null }).catch(() => {});
+          if (claimed.task.status === 'reviewing') {
+            currentTaskId = null;
+            await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: null }).catch(() => {});
+          } else {
+            currentTaskId = claimed.task.id;
+            await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: currentTaskId }).catch(() => {});
+          }
         } catch (error) {
           console.error(agentId + ' task failed ' + claimed.task.id + ':', error.message);
           await bridge('/api/agents/' + agentId + '/tasks/' + claimed.task.id + '/fail', { reason: error.message.slice(0, 1800) }).catch(() => {});
