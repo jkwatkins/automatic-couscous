@@ -224,7 +224,8 @@ async function runAgent(agentId, token, config = {}) {
   while (true) {
     try {
       if (Date.now() - lastHeartbeat >= 25000) {
-        await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: currentTaskId });
+        const beat = await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: currentTaskId });
+        if (currentTaskId && !beat.agent?.current_task_id) currentTaskId = null;
         lastHeartbeat = Date.now();
       }
       const claimed = await bridge('/api/agents/' + agentId + '/tasks/claim', {});
