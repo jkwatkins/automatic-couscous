@@ -148,6 +148,41 @@ const BUG_AUDIT_JOBS = [
   ["OPS_BUG_HUNTER_REGRESSION","Regression bug sweep","Audit tests, workflows, user-critical flows, and recent changes for regressions and missing test coverage."]
 ];
 
+const BETTING_WORK_JOBS = [
+  ["BETTING_HATTER","Coordinate Betting Agency specialists","Coordinate specialist reviews of the requested same-day horizontal game carousel, automatic game-specific props, and evidence-backed reasons to pick or avoid. Produce a prioritized acceptance plan."],
+  ["BETTING_PRODUCT_ARCHITECT","Audit product journey","Map current user journey against same-day horizontal games and automatic selected-game props. Define acceptance criteria and report gaps."],
+  ["BETTING_FRONTEND_ENGINEER","Audit betting frontend","Inspect public UI and game scripts for same-day filtering, horizontal game browsing, selected-game props, responsive behavior, and research cards. Report evidence and fixes."],
+  ["BETTING_BACKEND_ENGINEER","Audit betting backend","Trace games, props, research routes, validation, data flow, and errors. Report verified backend gaps and fixes."],
+  ["BETTING_DATA_ENGINEER","Audit data ingestion","Review normalization, provenance, timestamps, caching, identity matching, and missing data."],
+  ["BETTING_SPORTS_DATA_RESEARCHER","Verify sports data coverage","Map actual schedule, score, injury, player-log, and prop coverage, sources, delays, and limitations."],
+  ["BETTING_ODDS_MARKET_RESEARCHER","Verify odds feed","Verify actual book/market coverage, line and price fields, freshness, and provider delays."],
+  ["BETTING_MATCHUP_ANALYST","Audit matchup evidence","Identify matchup signals actually fetched/displayed, gaps, and evidence needed."],
+  ["BETTING_PLAYER_USAGE_ANALYST","Audit player usage evidence","Review minutes, snaps, routes, targets, touches, opportunities, role changes, and identity matching."],
+  ["BETTING_INJURY_AVAILABILITY_ANALYST","Audit injury workflow","Verify injury/practice status, player matching, freshness, and unknown states. Missing data never means healthy."],
+  ["BETTING_RECENT_FORM_ANALYST","Audit recent form","Review game logs, sample windows, opponent context, stat definitions, and actual-versus-analysis labels."],
+  ["BETTING_DATA_TRENDS_ANALYST","Audit trends","Check splits, sample sizes, definitions, and historical context for misleading conclusions."],
+  ["BETTING_LINE_ODDS_AUDITOR","Audit exact odds provenance","Check market, line, book, price, timestamp, source and delay labels for every displayed prop."],
+  ["BETTING_NEWS_SOURCE_CHECKER","Audit source freshness","Check source credibility, publication time, direct evidence, stale warnings, and fact/analysis separation."],
+  ["BETTING_RISK_CORRELATION_ANALYST","Audit parlay risk controls","Review correlated legs, concentration, duplicate markets, and risk warnings."],
+  ["BETTING_CONTRARIAN_REVIEWER","Challenge product assumptions","Find evidence-based reasons the product or its data could mislead users; recommend safeguards."],
+  ["BETTING_RESPONSIBLE_BETTING_COMPLIANCE","Review user safeguards","Review responsible-use controls, jurisdiction caveats, non-promissory language, and no-wager-execution boundary."],
+  ["BETTING_SECURITY_PRIVACY_ENGINEER","Audit security and privacy","Inspect auth, APIs, worker, deployment, local storage, and secret handling; report risks without exposing secrets."],
+  ["BETTING_QA_ACCESSIBILITY_ENGINEER","Audit core flows and accessibility","Review game board, selected game, props loading, empty/error states, mobile, keyboard, and accessible labels."],
+  ["BETTING_PERFORMANCE_RELIABILITY_ENGINEER","Audit reliability","Review polling, rate limits, timeouts, retries, stale states, and provider outage recovery."],
+  ["BETTING_PERFORMANCE_AUDITOR_HEAD_ANALYST","Independent acceptance review","Identify blockers to trusting games, props, odds, injuries, and research; define release acceptance criteria."]
+];
+
+async function enqueueBettingWorkTasks() {
+  for (const [agentId, title, scope] of BETTING_WORK_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND created_at > NOW() - INTERVAL '6 hours' LIMIT 1", [agentId]);
+    if (exists.rows.length) continue;
+    const description = scope + "\n\nInspect https://github.com/jkwatkins/betting-agency (main), including source, tests, and docs. Give file paths/line references, evidence, verified facts versus unknowns, priority, and a specific next action. Do not claim tests or code changes unless actually done. Publish actionable findings to the shared coordination feed using kind=finding.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Scheduled Betting Agency specialist work: ' + title, 'BETTING_HATTER', rows[0].id);
+  }
+}
+
 async function enqueueBugAuditTasks() {
   for (const [agentId, title, scope] of BUG_AUDIT_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
@@ -387,7 +422,9 @@ app.use((err, _req, res, _next) => {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
+      enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
+      setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       if (process.env.ENABLE_AGENT_WORKERS === 'true') {
         const { spawn } = require('child_process');
         const supervisor = spawn(process.execPath, [path.join(__dirname, 'supervisor.js')], {
