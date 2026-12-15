@@ -202,6 +202,29 @@ async function enqueueBettingWorkTasks() {
   if (createdCount) console.log('Betting Agency scheduler queued ' + createdCount + ' specialist task(s).');
 }
 
+const KNOWLEDGE_HARVEST_JOBS = [
+  ["HOUSEHUSTLE_RESEARCH","Research Kentucky home-services market","Find current, reliable public sources about Eastern Kentucky home-services demand, customer expectations, service marketplace trends, and provider discovery. Prefer primary research and official data; save only durable source-backed facts."],
+  ["HOUSEHUSTLE_FACT_CHECKER","Research Kentucky home-services rules","Find official Kentucky sources for consumer protection, contractor requirements, business registration, and home-service safety. Distinguish statewide rules from local requirements."],
+  ["HOUSEHUSTLE_LICENSING_AGENT","Research contractor licensing and permits","Find official Kentucky state and local sources covering contractor licensing, trade-specific requirements, permits, and verification. Do not present legal conclusions beyond the source."],
+  ["BETTING_SPORTS_DATA_RESEARCHER","Research official NFL data sources","Find official and reputable public sources for NFL schedules, team/player statistics, game logs, and data definitions. Record coverage, publication date, and limitations."],
+  ["BETTING_NEWS_SOURCE_CHECKER","Research NFL injury reporting sources","Find official NFL/team sources for injury reports, practice participation, inactive lists, and publication timing. Explain why missing information is not confirmation of health."],
+  ["OPS_BUG_HUNTER_SECURITY","Research Node and Express security guidance","Find current official Node.js, Express, and PostgreSQL security guidance relevant to API authentication, input validation, secrets, and dependency maintenance."]
+];
+
+async function enqueueKnowledgeHarvestTasks() {
+  let created = 0;
+  for (const [agentId, title, scope] of KNOWLEDGE_HARVEST_JOBS) {
+    if (!AGENT_TOKENS[agentId]) continue;
+    const exists = await pool.query("SELECT 1 FROM tasks WHERE assigned_to=$1 AND title=$2 AND created_at > NOW() - INTERVAL '6 hours' LIMIT 1", [agentId, title]);
+    if (exists.rows.length) continue;
+    const description = scope + "\n\nCollect public web search leads and save durable, reusable facts with source URLs in the shared knowledge hub. Prefer government, league, team, standards-body, and official product documentation. Label search snippets as unverified leads; do not invent facts or claim a source was read if only a snippet was returned.";
+    const { rows } = await pool.query("INSERT INTO tasks(title,description,assigned_to) VALUES($1,$2,$3) RETURNING id", [title, description, agentId]);
+    await event('task.created', 'Scheduled shared knowledge harvest: ' + title, 'OPS_COMMANDER', rows[0].id);
+    created++;
+  }
+  if (created) console.log('Knowledge scheduler queued ' + created + ' source-harvest task(s).');
+}
+
 async function enqueueBugAuditTasks() {
   for (const [agentId, title, scope] of BUG_AUDIT_JOBS) {
     if (!AGENT_TOKENS[agentId]) continue;
@@ -366,9 +389,13 @@ app.post('/api/agents/:agentId/knowledge', requireAgent, asyncRoute(async (req, 
   if (sourceUrl && !/^https:\/\//i.test(sourceUrl)) return res.status(400).json({ error: 'sourceUrl must use HTTPS' });
   const { rows } = await pool.query(`
     INSERT INTO knowledge(title,content,source_url,source_title,tags,confidence,created_by)
-    VALUES($1,$2,$3,$4,$5,$6,$7)
+    SELECT $1,$2,$3,$4,$5,$6,$7
+    WHERE $3::text IS NULL OR NOT EXISTS (
+      SELECT 1 FROM knowledge WHERE source_url=$3 AND created_at > NOW() - INTERVAL '14 days'
+    )
     RETURNING id,title,created_at AS "createdAt"
   `, [title,content,sourceUrl,sourceTitle,tags,confidence,req.agentId]);
+  if (!rows.length) return res.json({ duplicate: true });
   await event('knowledge.added', 'Shared knowledge added: ' + title, req.agentId, null, { knowledgeId: rows[0].id, sourceUrl, confidence, tags });
   res.status(201).json({ knowledge: rows[0] });
 }));
@@ -520,8 +547,10 @@ app.use((err, _req, res, _next) => {
       console.log(`Operations Room bridge listening on ${PORT}`);
       enqueueBugAuditTasks().catch(err => console.error('Initial bug-audit scheduling failed:', err.message));
       enqueueBettingWorkTasks().catch(err => console.error('Initial betting work scheduling failed:', err.message));
+      enqueueKnowledgeHarvestTasks().catch(err => console.error('Initial knowledge scheduling failed:', err.message));
       setInterval(() => enqueueBugAuditTasks().catch(err => console.error('Bug-audit scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       setInterval(() => enqueueBettingWorkTasks().catch(err => console.error('Betting work scheduling failed:', err.message)), 15 * 60 * 1000).unref();
+      setInterval(() => enqueueKnowledgeHarvestTasks().catch(err => console.error('Knowledge scheduling failed:', err.message)), 60 * 60 * 1000).unref();
       if (process.env.ENABLE_AGENT_WORKERS === 'true') {
         const { spawn } = require('child_process');
         const supervisor = spawn(process.execPath, [path.join(__dirname, 'supervisor.js')], {
