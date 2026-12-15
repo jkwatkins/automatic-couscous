@@ -1,7 +1,6 @@
 'use strict';
 
-const { spawn } = require('child_process');
-const path = require('path');
+const { runAgent } = require('./worker');
 
 const bridgeUrl = (process.env.BRIDGE_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const apiKey = process.env.OPENAI_API_KEY || '';
@@ -19,20 +18,9 @@ if (!tokenEntries.length) {
   process.exit(0);
 }
 
-console.log('Starting authenticated agent workers:', tokenEntries.length);
+console.log('Starting shared in-process agent loops:', tokenEntries.length);
 for (const [agentId, token] of tokenEntries) {
-  const child = spawn(process.execPath, [path.join(__dirname, 'worker.js')], {
-    env: { ...process.env, AGENT_ID: agentId, AGENT_TOKEN: token, BRIDGE_URL: bridgeUrl },
-    stdio: 'inherit'
-  });
-  child.on('exit', code => {
-    console.error('Worker exited:', agentId, 'code:', code);
-    setTimeout(() => {
-      const restarted = spawn(process.execPath, [path.join(__dirname, 'worker.js')], {
-        env: { ...process.env, AGENT_ID: agentId, AGENT_TOKEN: token, BRIDGE_URL: bridgeUrl },
-        stdio: 'inherit'
-      });
-      restarted.on('exit', nextCode => console.error('Worker exited:', agentId, 'code:', nextCode));
-    }, 5000).unref();
+  runAgent(agentId, token, { bridgeUrl, apiKey, model }).catch(error => {
+    console.error('Agent loop could not start:', agentId, error.message);
   });
 }
