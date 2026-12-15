@@ -122,6 +122,23 @@ async function runAgent(agentId, token, config = {}) {
       bridge('/api/agents/' + agentId + '/knowledge?q=' + encodeURIComponent(task.title + ' ' + task.description), {}, 'GET').catch(() => ({ knowledge: [] })),
       collectWebResearch(task.title + ' ' + task.description)
     ]);
+    // Preserve public source leads even when model inference is unavailable.
+    try {
+      const leads = JSON.parse(webResearch);
+      if (Array.isArray(leads)) {
+        for (const lead of leads.slice(0, 5)) {
+          if (!lead.url || !lead.title || String(lead.snippet || '').length < 40) continue;
+          await bridge('/api/agents/' + agentId + '/knowledge', {
+            title: String(lead.title).slice(0, 240),
+            content: ('Search lead for task "' + task.title + '". Unverified search-result snippet: ' + String(lead.snippet)).slice(0, 12000),
+            sourceUrl: lead.url,
+            sourceTitle: lead.title,
+            tags: ['web-search', agentId.startsWith('BETTING_') ? 'betting' : agentId.startsWith('HOUSEHUSTLE_') ? 'househustle' : 'operations'],
+            confidence: 'low'
+          }).catch(error => console.error(agentId + ' could not save web lead:', error.message));
+        }
+      }
+    } catch { /* Search failure is reported to the model below; never fabricate a lead. */ }
     // Claim already committed the working state and start event before this execution begins.
     await bridge('/api/agents/' + agentId + '/heartbeat', { taskId: task.id });
     await bridge('/api/agents/' + agentId + '/coordination', { kind: 'status', taskId: task.id, message: agentId + ' is the sole owner working on: ' + task.title });
