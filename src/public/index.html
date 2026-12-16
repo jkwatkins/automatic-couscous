@@ -300,13 +300,14 @@ function makeDesk(agent,index,room,cols,spacingX,spacingZ,rows){
 function applyAgent(obj,a){
  const status=(a.status||'offline').toLowerCase();
  const working=status==='working'&&a.current_task_status==='running'&&!!a.current_task_id;
+ const paused=status==='paused';
  const error=status==='error'||status==='inactive'||status==='offline';
  obj.avatar.visible=working;
  obj.away.visible=!working;
  obj.screen.material=working?mats.screenOn:mats.screenOff;
  obj.warning.visible=error;
  obj.halo.visible=working;
- obj.agent=a;obj.working=working;obj.error=error;
+ obj.agent=a;obj.working=working;obj.paused=paused;obj.error=error;
 }
 function roomFor(a){return ['BETTING','HOUSEHUSTLE'].includes(a.agency)?a.agency:'OPERATIONS'}
 let knownAgentIds='';
@@ -343,9 +344,11 @@ function groupsCount(id){return latestAgents.filter(a=>roomFor(a)===id).length}
 function roomSummary(id){
  const agents=latestAgents.filter(a=>roomFor(a)===id);
  const working=agents.filter(a=>a.status==='working'&&a.current_task_status==='running'&&!!a.current_task_id).length;
+ const paused=agents.filter(a=>a.status==='paused').length;
+ const queued=agents.filter(a=>a.status==='queued').length;
  const errors=agents.filter(a=>['error','inactive','offline'].includes(a.status)).length;
- const standby=Math.max(0,agents.length-working-errors);
- return agents.length+' agents · '+working+' working · '+standby+' standing by · '+errors+' inactive/error';
+ const standby=Math.max(0,agents.length-working-paused-queued-errors);
+ return agents.length+' agents · '+working+' working · '+queued+' queued · '+paused+' paused · '+standby+' standby · '+errors+' inactive/error';
 }
 document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>chooseCamera(b.dataset.camera)));
 function pickAgent(event){
@@ -356,7 +359,7 @@ function pickAgent(event){
  if(!hits.length)return;
  let node=hits[0].object;while(node&&!node.userData.agentId)node=node.parent;
  const match=[...agentObjects.entries()].find(([key,o])=>o.root===node||o.root.getObjectById(hits[0].object.id));
- if(match){selectedId=match[0];const a=match[1].agent;const status=match[1].working?'Working':match[1].error?'Error':'Standing by';detail.innerHTML='<strong>'+escapeHtml(a.role||a.id)+'</strong> · '+escapeHtml(a.agency)+'<br>Status: '+status+' · Last heartbeat: '+escapeHtml(a.last_heartbeat?new Date(a.last_heartbeat).toLocaleString():'Not recorded')+'<br>Task: '+escapeHtml(a.current_task_title||'No active task')+(a.last_error?'<br>Error: '+escapeHtml(a.last_error):'');}
+ if(match){selectedId=match[0];const a=match[1].agent;const status=match[1].working?'Working':match[1].error?'Error':match[1].paused?'Paused — provider quota limit':a.status==='queued'?'Queued':'Standing by';const taskTitle=a.current_task_title||a.queued_task_title||'No active task';detail.innerHTML='<strong>'+escapeHtml(a.role||a.id)+'</strong> · '+escapeHtml(a.agency)+'<br>Status: '+status+' · Last heartbeat: '+escapeHtml(a.last_heartbeat?new Date(a.last_heartbeat).toLocaleString():'Not recorded')+'<br>Task: '+escapeHtml(taskTitle)+(a.last_error?'<br>Blocker: '+escapeHtml(a.last_error):'');}
 }
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 renderer.domElement.addEventListener('pointerup',pickAgent);

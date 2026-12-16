@@ -436,6 +436,7 @@ app.get('/api/public/agent-status', asyncRoute(async (_req, res) => {
       SELECT a.id, a.agency, a.role, CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
+        WHEN a.status = 'paused' THEN 'paused'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         WHEN q.id IS NOT NULL THEN 'queued'
         ELSE 'standby'
@@ -459,6 +460,7 @@ app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
       CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
+        WHEN a.status = 'paused' THEN 'paused'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         ELSE 'standby'
       END AS status,
@@ -665,7 +667,7 @@ app.post('/api/tasks', requireAdmin, asyncRoute(async (req, res) => {
 
 app.post('/api/agents/:agentId/heartbeat', requireAgent, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NOT NULL THEN 'working' WHEN last_error IS NOT NULL AND last_error NOT LIKE 'No heartbeat received for more than 60 seconds%' THEN 'error' ELSE 'standby' END, last_error=CASE WHEN $2::uuid IS NOT NULL OR COALESCE(last_error,'') LIKE 'No heartbeat received for more than 60 seconds%' THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
+    "WITH previous AS (SELECT status FROM agents WHERE id=$1), updated AS (UPDATE agents SET status=CASE WHEN $2::uuid IS NOT NULL THEN 'working' WHEN last_error ILIKE '%daily free allocation%' OR last_error ILIKE '%used up%free allocation%' THEN 'paused' WHEN last_error IS NOT NULL AND last_error NOT LIKE 'No heartbeat received for more than 60 seconds%' THEN 'error' ELSE 'standby' END, last_error=CASE WHEN $2::uuid IS NOT NULL OR COALESCE(last_error,'') LIKE 'No heartbeat received for more than 60 seconds%' THEN NULL ELSE last_error END, last_heartbeat=NOW(), current_task_id=$2, updated_at=NOW() WHERE id=$1 RETURNING id,status,last_heartbeat,current_task_id,last_error) SELECT updated.*, previous.status AS previous_status FROM updated LEFT JOIN previous ON TRUE",
     [req.agentId, req.body.taskId || null]
   );
   if (!rows.length) return res.status(404).json({ error: 'Agent role not registered' });
@@ -684,7 +686,7 @@ app.post('/api/agents/:agentId/tasks/claim', requireAgent, asyncRoute(async (req
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    UPDATE tasks SET assigned_to=$1,status='running',updated_at=NOW()
+    UPDATE tasks SET assigned_to=$1,status='running',error=NULL,updated_at=NOW()
     WHERE id IN (SELECT id FROM picked) RETURNING *
   `, [req.agentId]);
   if (rows[0]) {
@@ -714,11 +716,16 @@ app.post('/api/agents/:agentId/tasks/:id/complete', requireAgent, asyncRoute(asy
 
 app.post('/api/agents/:agentId/tasks/:id/fail', requireAgent, asyncRoute(async (req, res) => {
   const reason = String(req.body.reason || 'Unspecified failure').slice(0, 2000);
-  const { rows } = await pool.query("UPDATE tasks SET status='failed',error=$3,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, reason]);
+  // Provider-wide daily quota exhaustion is a pause, not a failed work item.
+  // Keep the task queued so the same authenticated agent can resume after reset.
+  const quotaPaused = /daily free allocation|used up.*free allocation|quota.*exhaust/i.test(reason);
+  const taskStatus = quotaPaused ? 'queued' : 'failed';
+  const agentStatus = quotaPaused ? 'paused' : 'error';
+  const { rows } = await pool.query("UPDATE tasks SET status=$3,error=$4,updated_at=NOW() WHERE id=$1 AND assigned_to=$2 RETURNING *", [req.params.id, req.agentId, taskStatus, reason]);
   if (!rows.length) return res.status(404).json({ error: 'Assigned task not found' });
-  await pool.query("UPDATE agents SET current_task_id=NULL, status='error', last_error=$3, updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id, reason]);
-  await event('task.failed', `${req.agentId} failed task`, req.agentId, req.params.id, { reason });
-  res.json({ task: rows[0] });
+  await pool.query("UPDATE agents SET current_task_id=NULL, status=$3, last_error=$4, updated_at=NOW() WHERE id=$1 AND current_task_id=$2", [req.agentId, req.params.id, agentStatus, reason]);
+  await event(quotaPaused ? 'task.paused' : 'task.failed', quotaPaused ? `${req.agentId} paused until provider quota resets` : `${req.agentId} failed task`, req.agentId, req.params.id, { reason, resumable: quotaPaused });
+  res.json({ task: rows[0], paused: quotaPaused, resumable: quotaPaused });
 }));
 
 app.post('/api/tasks/:id/progress', requireAdmin, asyncRoute(async (req, res) => {
