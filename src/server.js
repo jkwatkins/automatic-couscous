@@ -460,6 +460,7 @@ app.get('/api/agents', requireAdmin, asyncRoute(async (_req, res) => {
       CASE
         WHEN a.last_heartbeat IS NULL OR a.last_heartbeat < NOW() - INTERVAL '90 seconds' THEN 'inactive'
         WHEN a.status = 'error' THEN 'error'
+        WHEN a.status = 'paused' THEN 'paused'
         WHEN a.current_task_id IS NOT NULL AND t.status = 'running' THEN 'working'
         ELSE 'standby'
       END AS status,
